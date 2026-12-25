@@ -1,0 +1,25 @@
+@zone Screen [0xB8000 .. 0xB8FA0] {
+    layout: grid(80, 25) -> u16
+    access: write_only, ring(0)
+}
+
+circuit BootHello <= on(system.boot)
+    uses Screen [write]
+{
+    'V' | color(0x0B) -> Screen[0, 0]
+    'E' | color(0x0B) -> Screen[1, 0]
+    'C' | color(0x0B) -> Screen[2, 0]
+    'T' | color(0x0B) -> Screen[3, 0]
+    'A' | color(0x0B) -> Screen[4, 0]
+    ' ' | color(0x0F) -> Screen[5, 0]
+    'O' | color(0x0A) -> Screen[6, 0]
+    'S' | color(0x0A) -> Screen[7, 0]
+    ' ' | color(0x0F) -> Screen[8, 0]
+    'B' | color(0x0F) -> Screen[9, 0]
+    'O' | color(0x0F) -> Screen[10, 0]
+    'O' | color(0x0F) -> Screen[11, 0]
+    'T' | color(0x0F) -> Screen[12, 0]
+    'E' | color(0x0F) -> Screen[13, 0]
+    'D' | color(0x0F) -> Screen[14, 0]
+    '!' | color(0x0E) -> Screen[15, 0]
+}
