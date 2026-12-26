@@ -203,7 +203,7 @@ br_about_5: db "  Next milestone: UEFI/Limine Framebuffer + TCP/IP Network Stack
 
 br_docs_1: db "  VECTA Language Quick Reference", 0
 br_docs_2: db "  ------------------------------------------------------------", 0
-br_docs_3: db "  @zone vga [0xB8000..0xB8FA0] { layout: grid(80, 25) }", 0
+br_docs_3: db "  @zone vga [0xB8000..0xB8FA0] {{ layout: grid(80, 25) }}", 0
 br_docs_4: db "  'V' | color(0x0E) -> vga[0, 0]", 0
 br_docs_5: db "  Compiles directly into memory-safe x86_64 assembly via vectac.", 0
 
