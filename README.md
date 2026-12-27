@@ -18,9 +18,9 @@
 
 ## 🧠 What is VECTA OS?
 
-**VECTA OS** is a custom bare-metal operating system built from scratch—**zero Linux or Windows kernel underneath**. It introduces a **Flow-Contract Programming Language (VECTA)** and its custom Rust compiler (**`vectac`**), booting straight into **64-bit Long Mode** with a custom dark-cyan pixel desktop.
+**VECTA OS** is a custom bare-metal operating system built from scratch—**with no Linux or Windows kernel underneath**. It introduces the **Flow-Contract Programming Language (VECTA)** and its custom Rust compiler (**`vectac`**), booting straight into **64-bit Long Mode** with a custom dark-cyan pixel desktop.
 
-> *Ek original microkernel OS jo apni nayi Flow-Contract language (`VECTA`), Rust compiler (`vectac`), aur khud ke 1024×768 graphical interface ke saath zero se design kiya gaya hai.*
+> *An original microkernel OS designed from the ground up with its own Flow-Contract language (`VECTA`), Rust compiler (`vectac`), and custom 1024×768 graphical interface.*
 
 ---
 
@@ -65,6 +65,7 @@ Vectaos/
     └── workflows/
         └── build-iso.yml       # Automated GitHub Actions ISO builder
 
+        
 
         🚀 Quick Start (Run in QEMU)
 Download the latest vecta_os.iso from Releases (or from the latest green build under Actions → Artifacts).
