@@ -12,11 +12,6 @@
 
 [**📥 Download Latest ISO**](https://github.com/Individually-self/Vectaos/releases) · [**⚙️ Actions Builds**](https://github.com/Individually-self/Vectaos/actions) · [**🐞 Report Issue**](https://github.com/Individually-self/Vectaos/issues)
 
-<br />
-
-<!-- Replace this comment once you add your QEMU screenshot or GIF to docs/demo.gif -->
-<!-- <img src="docs/demo.gif" alt="VECTA OS v0.7 Desktop Demo" width="760" /> -->
-
 </div>
 
 ---
@@ -70,14 +65,17 @@ Vectaos/
     └── workflows/
         └── build-iso.yml       # Automated GitHub Actions ISO builder
 
+
         🚀 Quick Start (Run in QEMU)
-Download the latest vecta_os.iso from Releases (or the latest green build under Actions → Artifacts).
+Download the latest vecta_os.iso from Releases (or from the latest green build under Actions → Artifacts).
 
 Boot it directly in QEMU:
 
 Bash
 qemu-system-x86_64 -cdrom vecta_os.iso
-Click inside the QEMU window to move the mouse cursor and switch between apps on the bottom dock.
+(On Windows, run "C:\Program Files\qemu\qemu-system-x86_64.exe" -cdrom "path\to\vecta_os.iso".)
+
+Click inside the QEMU window to capture the mouse cursor and switch between apps on the bottom dock.
 
 🛠️ Build from Source (Linux / WSL)
 Bash
@@ -122,6 +120,3 @@ Open a Pull Request — GitHub Actions will automatically verify that vecta_os.i
 Built from scratch by @Individually-self
 
 If you find VECTA OS interesting, consider giving the repo a ⭐!
-
-Quick Tip for Maximum Impact
-Record a short 5–10 second GIF in QEMU showing the boot → mouse movement → clicking the 5 dock apps, save it as docs/demo.gif, and uncomment the <img src="docs/demo.gif" ... /> line near the top. A live visual right under the badges makes a huge difference for stars and contributors.
