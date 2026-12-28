@@ -1452,41 +1452,6 @@ present_frame:
     pop rsi
     ret
 
-draw_cursor_bb:
-    push rax
-    push rbx
-    push rcx
-    push rdx
-    push rsi
-    mov rsi, BACKBUFFER_ADDR
-    xor rcx, rcx
-.d_row:
-    cmp rcx, 12; jge .d_done
-    mov eax, [mouse_y]; add eax, ecx; imul eax, 4096
-    mov edx, [mouse_x]; shl edx, 2; add eax, edx; add rax, rsi
-    xor r8, r8
-.d_col:
-    cmp r8, 12; jge .d_next
-    cmp r8, rcx; jg .d_skip
-    cmp r8, 0; je .d_bdr
-    cmp r8, rcx; je .d_bdr
-    cmp rcx, 11; je .d_bdr
-    mov dword [rax + r8*4], 0x00FFFFFF
-    jmp .d_skip
-.d_bdr:
-    mov dword [rax + r8*4], 0x00000000
-.d_skip:
-    inc r8; jmp .d_col
-.d_next:
-    inc rcx; jmp .d_row
-.d_done:
-    pop rsi
-    pop rdx
-    pop rcx
-    pop rbx
-    pop rax
-    ret
-
 draw_rect_bb:
     push rax
     push rbx
