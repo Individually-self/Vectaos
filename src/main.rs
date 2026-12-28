@@ -405,6 +405,9 @@ start:
 
 bits 64
 long_mode_start:
+    mov rdi, 0xB8000
+    mov word [rdi], 0x1F4F     ; Blue background par 'O'
+    mov word [rdi + 2], 0x1F4B ; Blue background par 'K'
     xor ax, ax
     mov ds, ax
     mov es, ax
