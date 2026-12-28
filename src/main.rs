@@ -95,6 +95,7 @@ section .bss
 p4_table:     resb 4096
 p3_table:     resb 4096
 p2_table:     resb 4096
+p2_table_fb:  resb 4096   ; 3GB..4GB (0xFD000000 framebuffer) mapping ke liye
 stack_bottom: resb 16384
 stack_top:
 
@@ -274,6 +275,22 @@ start:
     inc ecx
     cmp ecx, 512
     jne .map_p2
+
+    ; Map 3GB..4GB (0xC0000000..0xFFFFFFFF) so framebuffer 0xFD000000 works
+    mov eax, p2_table_fb
+    or eax, 0b11
+    mov [p3_table + 3 * 8], eax
+
+    mov ecx, 0
+.map_p2_fb:
+    mov eax, 0x200000
+    mul ecx
+    add eax, 0xC0000000
+    or eax, 0b10000011
+    mov [p2_table_fb + ecx * 8], eax
+    inc ecx
+    cmp ecx, 512
+    jne .map_p2_fb
 
     mov eax, p4_table
     mov cr3, eax
