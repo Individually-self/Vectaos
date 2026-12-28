@@ -431,8 +431,8 @@ long_mode_start:
     mov qword [cli_out1], out_ready1
     mov qword [cli_out2], out_ready2
 
-    call init_ps2_mouse
     call redraw_frame
+    call init_ps2_mouse
 
 main_loop:
     in al, 0x64
@@ -1383,6 +1383,10 @@ present_frame:
     push rcx
     mov rsi, BACKBUFFER_ADDR
     mov rdi, [fb_addr]
+    test rdi, rdi
+    jnz .pf_ok
+    mov rdi, 0xFD000000
+.pf_ok:
     mov rcx, 393216
     cld
     rep movsq
