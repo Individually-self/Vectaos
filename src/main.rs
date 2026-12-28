@@ -1523,6 +1523,27 @@ draw_icon16_bb:
     pop rax
     ret
 
+draw_string_bb:
+    push rax
+    push r8
+.ds_loop:
+    lodsb
+    test al, al
+    jz .ds_done
+    cmp al, 'a'
+    jl .ds_draw
+    cmp al, 'z'
+    jg .ds_draw
+    sub al, 32
+.ds_draw:
+    call draw_char_bb
+    add r8d, 9
+    jmp .ds_loop
+.ds_done:
+    pop r8
+    pop rax
+    ret
+
 draw_char_bb:
     push rax
     push rbx
