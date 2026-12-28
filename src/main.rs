@@ -1496,6 +1496,40 @@ draw_rect_bb:
     pop rbx
     pop rax
     ret
+        draw_border_bb:
+    push r8
+    push r9
+    push r10
+    push r11
+    mov r11d, 1
+    call draw_rect_bb
+    pop r11
+    push r11
+    add r9d, r11d
+    dec r9d
+    mov r11d, 1
+    call draw_rect_bb
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    push r8
+    push r9
+    push r10
+    push r11
+    mov r10d, 1
+    call draw_rect_bb
+    pop r11
+    push r11
+    add r8d, r10d
+    dec r8d
+    mov r10d, 1
+    call draw_rect_bb
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    ret
         
 draw_cursor_bb:
     push rax
