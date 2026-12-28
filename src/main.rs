@@ -1523,22 +1523,6 @@ draw_icon16_bb:
     pop rax
     ret
 
-draw_string_bb:
-    push rax; push r8
-.ds_loop:
-    lodsb
-    test al, al; jz .ds_done
-    cmp al, 'a'; jl .ds_draw
-    cmp al, 'z'; jg .ds_draw
-    sub al, 32
-.ds_draw:
-    call draw_char_bb
-    add r8d, 9
-    jmp .ds_loop
-.ds_done:
-    pop r8; pop rax
-    ret
-
 draw_char_bb:
     push rax
     push rbx
@@ -1549,30 +1533,46 @@ draw_char_bb:
     push r13
     push r14
     push r15
-    cmp al, 32; jl .dc_done
-    cmp al, 95; jg .dc_done
+
+    cmp al, 32
+    jl .dc_done
+    cmp al, 95
+    jg .dc_done
+
     sub al, 32
     movzx rdi, al
     shl rdi, 3
     add rdi, font8x8
+
     mov rsi, BACKBUFFER_ADDR
-    xor rcx, rcx
+    xor rbx, rbx                ; row = 0..7
 .dc_row:
-    cmp rcx, 8; jge .dc_done
-    mov r13b, [rdi + rcx]
-    mov eax, r9d; add eax, ecx; imul eax, 4096
-    mov edx, r8d; shl edx, 2; add eax, edx; lea r15, [rsi + rax]
-    xor r14, r14
+    cmp rbx, 8
+    jge .dc_done
+    movzx r13d, byte [rdi + rbx]
+    mov eax, r9d
+    add eax, ebx
+    imul eax, 4096
+    mov edx, r8d
+    shl edx, 2
+    add eax, edx
+    lea r15, [rsi + rax]
+    xor r14, r14                ; col = 0..7
 .dc_col:
-    cmp r14, 8; jge .dc_next
+    cmp r14, 8
+    jge .dc_next
+    mov ecx, r14d
     mov eax, 0x80
-    push rcx; mov cl, r14b; shr eax, cl; pop rcx
-    test r13b, al; jz .dc_skip
+    shr eax, cl
+    test r13d, eax
+    jz .dc_skip
     mov [r15 + r14*4], r12d
 .dc_skip:
-    inc r14; jmp .dc_col
+    inc r14
+    jmp .dc_col
 .dc_next:
-    inc rcx; jmp .dc_row
+    inc rbx
+    jmp .dc_row
 .dc_done:
     pop r15
     pop r14
