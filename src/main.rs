@@ -1440,20 +1440,36 @@ draw_rect_bb:
     push rdx
     push rdi
     push rsi
+    push r13
+    push r14
+    push r15
+
     mov rsi, BACKBUFFER_ADDR
-    xor ecx, ecx
+    xor r13, r13                ; row = 0 .. height-1
 .bb_row:
-    cmp ecx, r11d; jge .bb_done
-    mov eax, r9d; add eax, ecx; imul eax, 4096
-    mov edi, r8d; shl edi, 2; add eax, edi; add rax, rsi
-    xor edx, edx
+    cmp r13d, r11d
+    jge .bb_done
+    mov eax, r9d
+    add eax, r13d
+    imul eax, 4096
+    mov edx, r8d
+    shl edx, 2
+    add eax, edx
+    lea r15, [rsi + rax]
+    xor r14, r14                ; col = 0 .. width-1
 .bb_col:
-    cmp edx, r10d; jge .bb_next
-    mov [rax + rdx*4], r12d
-    inc edx; jmp .bb_col
+    cmp r14d, r10d
+    jge .bb_next
+    mov dword [r15 + r14*4], r12d
+    inc r14
+    jmp .bb_col
 .bb_next:
-    inc ecx; jmp .bb_row
+    inc r13
+    jmp .bb_row
 .bb_done:
+    pop r15
+    pop r14
+    pop r13
     pop rsi
     pop rdi
     pop rdx
@@ -1461,7 +1477,6 @@ draw_rect_bb:
     pop rbx
     pop rax
     ret
-
 draw_border_bb:
     push r8; push r9; push r10; push r11
     mov r11d, 1; call draw_rect_bb
