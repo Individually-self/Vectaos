@@ -1,11 +1,6 @@
 // ============================================================================
 // VECTA OS v0.9 - Bare-Metal x86_64 Micro-OS Compiler & Desktop Kernel
-// Roadmap:
-//   1. Compiler Foundation: @zone parsing & assembly metadata
-//   2. Native Graphics Engine: Double buffering, gradients, 1px borders, icons
-//   3. Window Manager: Draggable, minimize, maximize, restore, close
-//   4. VEX Command Engine: Command registry & argument parser
-//   5. Native Apps: VEX Shell, Calculator, Vault Files, Editor, Settings
+// Fixed: BACKBUFFER_ADDR at 0x00400000 + safe draw_icon16_bb register handling
 // ============================================================================
 
 use std::collections::HashMap;
@@ -76,7 +71,6 @@ fn main() {
         }
     }
 
-    // Generate assembly metadata header from parsed @zone blocks
     let mut zone_meta = String::new();
     for (name, z) in &zones {
         zone_meta.push_str(&format!(
@@ -90,9 +84,10 @@ fn main() {
 ; ============================================================================
 bits 32
 
-MB_MAGIC    equ 0x1BADB002
-MB_FLAGS    equ (1 << 0) | (1 << 1) | (1 << 2)
-MB_CHECKSUM equ -(MB_MAGIC + MB_FLAGS)
+MB_MAGIC        equ 0x1BADB002
+MB_FLAGS        equ (1 << 0) | (1 << 1) | (1 << 2)
+MB_CHECKSUM     equ -(MB_MAGIC + MB_FLAGS)
+BACKBUFFER_ADDR equ 0x00400000   ; Fixed 4 MB RAM address (safe, inside 0..1GB)
 
 section .multiboot
     align 4
@@ -113,8 +108,6 @@ p2_table:     resb 4096
 p2_table_fb:  resb 4096      ; Maps 3GB..4GB (0xFD000000 framebuffer)
 stack_bottom: resb 16384
 stack_top:
-BACKBUFFER_ADDR equ 0x00400000
-
 
 fb_addr:      resq 1
 fb_pitch:     resd 1
@@ -179,7 +172,7 @@ str_t_set:      db "VECTA SETTINGS", 0
 cli_prompt:     db "VEX> ", 0
 cli_cursor_ch:  db "_", 0
 
-; Native VEX Commands (zero Linux/Windows/DOS clones)
+; Native VEX Commands
 cmd_vex:        db "vex", 0
 cmd_pulse:      db "pulse", 0
 cmd_vcore:      db "vcore", 0
@@ -205,7 +198,7 @@ out_ready2:     db "TRY: VEX | PULSE | WIN MAX | THEME AMBER | OPEN EDIT", 0
 out_vex1:       db "CORE: VEX  PULSE  VCORE  WIPE  IGNITE  DOCK  ECHO <TXT>", 0
 out_vex2:       db "WIN:  OPEN <APP> | WIN MIN/MAX/CENTER | THEME <COLOR>", 0
 out_pulse1:     db "CPU: X86_64 LONG MODE  |  PAGING: 1GB + 3GB-4GB FB", 0
-out_pulse2:     db "RAM BB: 3MB  |  VBE: 1024X768X32  |  PS/2 KBD+MOUSE", 0
+out_pulse2:     db "RAM BB: 0x00400000  |  VBE: 1024X768X32  |  PS/2 K+M", 0
 out_vcore1:     db "VECTA OS v0.9  |  COMPILED BY VECTAC (RUST -> NASM)", 0
 out_vcore2:     db "OBSIDIAN + ELECTRIC CYAN NATIVE COMPOSITOR ENGINE.", 0
 out_wipe1:      db "SHELL BUFFER WIPED.", 0
@@ -468,7 +461,6 @@ main_loop:
     test al, al
     jz main_loop
 
-    ; If Editor app is active, type into editor_buf; otherwise into VEX Shell
     cmp byte [active_app], 3
     je .editor_append
     call .cli_append_char
@@ -527,7 +519,6 @@ main_loop:
     cmp byte [cli_buffer], 0
     je .cli_reset
 
-    ; Check prefix command "echo "
     mov rsi, cli_buffer
     mov rdi, cmd_echo_pfx
     call .str_starts
@@ -723,7 +714,6 @@ main_loop:
     hlt
     jmp .halt_loop
 
-; String helpers
 .str_eq:
     push rsi
     push rdi
@@ -772,7 +762,6 @@ main_loop:
     pop rsi
     ret
 
-; Mouse handling with drag support
 .handle_mouse_byte:
     mov al, cl
     movzx rbx, byte [mouse_cycle]
@@ -818,12 +807,10 @@ main_loop:
     and al, 1
     jz .btn_up
 
-    ; Button is DOWN
     mov ah, [prev_btns]
     and ah, 1
     jz .btn_just_down
 
-    ; Held down -> update drag position if dragging
     cmp byte [dragging], 1
     jne .do_redraw
     mov eax, [mouse_x]
@@ -883,7 +870,7 @@ handle_click:
     cmp byte [win_open], 1
     jne .check_dock
 
-    ; Close button (top-right of window titlebar)
+    ; Close button
     mov ecx, [win_x]
     add ecx, [win_w]
     sub ecx, 28
@@ -1008,7 +995,6 @@ redraw_frame:
     ret
 
 render_desktop_bb:
-    ; Smooth vertical obsidian gradient wallpaper
     mov r8d, 0
     mov r9d, 0
     mov r10d, 1024
@@ -1071,7 +1057,7 @@ render_desktop_bb:
     mov r12d, 0x0024385E
     call draw_border_bb
 
-    ; Dock Icons (16x16 native bitmaps)
+    ; Dock Icons
     mov rsi, icon_shell
     mov r8d, 286
     mov r9d, 704
@@ -1206,7 +1192,6 @@ render_desktop_bb:
     mov r12d, 0x002ED573
     call draw_rect_bb
 
-    ; Route active app view
     movzx eax, byte [active_app]
     cmp eax, 1
     je .view_calc
@@ -1390,26 +1375,35 @@ init_ps2_mouse:
 .wait_read:  in al, 0x64; test al, 1; jz .wait_read;   ret
 
 ; ---------------------------------------------------------
-; Backbuffer Graphics Primitives & Blit
+; Backbuffer Graphics Primitives & Blit (FIXED)
 ; ---------------------------------------------------------
 present_frame:
-    push rsi; push rdi; push rcx
-    mov rsi, 0x00400000
+    push rsi
+    push rdi
+    push rcx
+    mov rsi, BACKBUFFER_ADDR
     mov rdi, [fb_addr]
     mov rcx, 393216
     cld
     rep movsq
-    pop rcx; pop rdi; pop rsi
+    pop rcx
+    pop rdi
+    pop rsi
     ret
 
 draw_cursor_bb:
-    mov rsi, 0x00400000
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rsi
+    mov rsi, BACKBUFFER_ADDR
     mov rbx, 4096
     xor rcx, rcx
 .d_row:
     cmp rcx, 12; jge .d_done
-    mov eax, [mouse_y]; add eax, ecx; mul rbx
-    mov edx, [mouse_x]; shl edx, 2; add rax, rdx; add rax, rsi
+    mov eax, [mouse_y]; add eax, ecx; imul eax, 4096
+    mov edx, [mouse_x]; shl edx, 2; add eax, edx; add rax, rsi
     xor r8, r8
 .d_col:
     cmp r8, 12; jge .d_next
@@ -1426,17 +1420,26 @@ draw_cursor_bb:
 .d_next:
     inc rcx; jmp .d_row
 .d_done:
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
     ret
 
 draw_rect_bb:
-    push rax; push rbx; push rcx; push rdx; push rdi; push rsi
-    mov rsi, 0x00400000
-    mov rbx, 4096
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rdi
+    push rsi
+    mov rsi, BACKBUFFER_ADDR
     xor ecx, ecx
 .bb_row:
     cmp ecx, r11d; jge .bb_done
-    mov eax, r9d; add eax, ecx; mul rbx
-    mov edi, r8d; shl edi, 2; add rax, rdi; add rax, rsi
+    mov eax, r9d; add eax, ecx; imul eax, 4096
+    mov edi, r8d; shl edi, 2; add eax, edi; add rax, rsi
     xor edx, edx
 .bb_col:
     cmp edx, r10d; jge .bb_next
@@ -1445,7 +1448,12 @@ draw_rect_bb:
 .bb_next:
     inc ecx; jmp .bb_row
 .bb_done:
-    pop rsi; pop rdi; pop rdx; pop rcx; pop rbx; pop rax
+    pop rsi
+    pop rdi
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
     ret
 
 draw_border_bb:
@@ -1462,28 +1470,57 @@ draw_border_bb:
     ret
 
 draw_icon16_bb:
-    push rax; push rbx; push rcx; push rdx; push rdi; push rsi
-    mov rdi, 0x00400000
-    mov rbx, 4096
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    push r13
+    push r14
+    push r15
+
+    mov rdi, BACKBUFFER_ADDR
     xor rcx, rcx
 .ic_row:
-    cmp rcx, 16; jge .ic_done
+    cmp rcx, 16
+    jge .ic_done
     movzx r13d, word [rsi + rcx*2]
-    mov eax, r9d; add eax, ecx; mul rbx
-    mov edx, r8d; shl edx, 2; add rax, rdx; add rax, rdi
+    mov eax, r9d
+    add eax, ecx
+    imul eax, 4096
+    mov edx, r8d
+    shl edx, 2
+    add eax, edx
+    lea r15, [rdi + rax]
     xor r14, r14
 .ic_col:
-    cmp r14, 16; jge .ic_next
-    mov r15d, 0x8000
-    push rcx; mov cl, r14b; shr r15d, cl; pop rcx
-    test r13d, r15d; jz .ic_skip
-    mov [rax + r14*4], r12d
+    cmp r14, 16
+    jge .ic_next
+    mov eax, 0x8000
+    push rcx
+    mov cl, r14b
+    shr eax, cl
+    pop rcx
+    test r13d, eax
+    jz .ic_skip
+    mov [r15 + r14*4], r12d
 .ic_skip:
-    inc r14; jmp .ic_col
+    inc r14
+    jmp .ic_col
 .ic_next:
-    inc rcx; jmp .ic_row
+    inc rcx
+    jmp .ic_row
 .ic_done:
-    pop rsi; pop rdi; pop rdx; pop rcx; pop rbx; pop rax
+    pop r15
+    pop r14
+    pop r13
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
     ret
 
 draw_string_bb:
@@ -1503,34 +1540,49 @@ draw_string_bb:
     ret
 
 draw_char_bb:
-    push rax; push rbx; push rcx; push rdx; push rdi; push rsi
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rdi
+    push rsi
+    push r13
+    push r14
+    push r15
     cmp al, 32; jl .dc_done
     cmp al, 95; jg .dc_done
     sub al, 32
     movzx rdi, al
     shl rdi, 3
     add rdi, font8x8
-    mov rsi, 0x00400000
-    mov rbx, 4096
+    mov rsi, BACKBUFFER_ADDR
     xor rcx, rcx
 .dc_row:
     cmp rcx, 8; jge .dc_done
     mov r13b, [rdi + rcx]
-    mov eax, r9d; add eax, ecx; mul rbx
-    mov edx, r8d; shl edx, 2; add rax, rdx; add rax, rsi
+    mov eax, r9d; add eax, ecx; imul eax, 4096
+    mov edx, r8d; shl edx, 2; add eax, edx; lea r15, [rsi + rax]
     xor r14, r14
 .dc_col:
     cmp r14, 8; jge .dc_next
-    mov r15b, 0x80
-    push rcx; mov cl, r14b; shr r15b, cl; pop rcx
-    test r13b, r15b; jz .dc_skip
-    mov [rax + r14*4], r12d
+    mov eax, 0x80
+    push rcx; mov cl, r14b; shr eax, cl; pop rcx
+    test r13b, eax; jz .dc_skip
+    mov [r15 + r14*4], r12d
 .dc_skip:
     inc r14; jmp .dc_col
 .dc_next:
     inc rcx; jmp .dc_row
 .dc_done:
-    pop rsi; pop rdi; pop rdx; pop rcx; pop rbx; pop rax
+    pop r15
+    pop r14
+    pop r13
+    pop rsi
+    pop rdi
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
     ret
 "#;
 
