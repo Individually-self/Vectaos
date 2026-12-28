@@ -1364,18 +1364,72 @@ render_desktop_bb:
 ; PS/2 Mouse Init
 ; ---------------------------------------------------------
 init_ps2_mouse:
-    call .wait_write; mov al, 0xA8; out 0x64, al
-    call .wait_write; mov al, 0x20; out 0x64, al
-    call .wait_read;  in al, 0x60;  or al, 2; push rax
-    call .wait_write; mov al, 0x60; out 0x64, al
-    call .wait_write; pop rax;      out 0x60, al
-    call .wait_write; mov al, 0xD4; out 0x64, al
-    call .wait_write; mov al, 0xF6; out 0x60, al; call .wait_read; in al, 0x60
-    call .wait_write; mov al, 0xD4; out 0x64, al
-    call .wait_write; mov al, 0xF4; out 0x60, al; call .wait_read; in al, 0x60
+    ; Disable IRQ12 (keep polling mode) + enable auxiliary mouse device
+    call .wait_write
+    mov al, 0xA8
+    out 0x64, al
+
+    call .wait_write
+    mov al, 0x20
+    out 0x64, al
+    call .wait_read
+    in al, 0x60
+    and al, 0xFD                ; Disable IRQ12 (bit 1 = 0) for safe polling
+    or al, 0x00
+    push rax
+    call .wait_write
+    mov al, 0x60
+    out 0x64, al
+    call .wait_write
+    pop rax
+    out 0x60, al
+
+    ; Set defaults
+    call .wait_write
+    mov al, 0xD4
+    out 0x64, al
+    call .wait_write
+    mov al, 0xF6
+    out 0x60, al
+    call .wait_read
+    in al, 0x60
+
+    ; Enable data reporting
+    call .wait_write
+    mov al, 0xD4
+    out 0x64, al
+    call .wait_write
+    mov al, 0xF4
+    out 0x60, al
+    call .wait_read
+    in al, 0x60
     ret
-.wait_write: in al, 0x64; test al, 2; jnz .wait_write; ret
-.wait_read:  in al, 0x64; test al, 1; jz .wait_read;   ret
+
+.wait_write:
+    push rcx
+    mov ecx, 100000
+.ww_l:
+    in al, 0x64
+    test al, 2
+    jz .ww_ok
+    dec ecx
+    jnz .ww_l
+.ww_ok:
+    pop rcx
+    ret
+
+.wait_read:
+    push rcx
+    mov ecx, 100000
+.wr_l:
+    in al, 0x64
+    test al, 1
+    jnz .wr_ok
+    dec ecx
+    jnz .wr_l
+.wr_ok:
+    pop rcx
+    ret
 
 ; ---------------------------------------------------------
 ; Backbuffer Graphics Primitives & Blit (FIXED)
@@ -1445,7 +1499,7 @@ draw_rect_bb:
     push r15
 
     mov rsi, BACKBUFFER_ADDR
-    xor r13, r13                ; row = 0 .. height-1
+    xor r13, r13                ; row = 0..height-1
 .bb_row:
     cmp r13d, r11d
     jge .bb_done
@@ -1456,7 +1510,7 @@ draw_rect_bb:
     shl edx, 2
     add eax, edx
     lea r15, [rsi + rax]
-    xor r14, r14                ; col = 0 .. width-1
+    xor r14, r14                ; col = 0..width-1
 .bb_col:
     cmp r14d, r10d
     jge .bb_next
@@ -1477,17 +1531,58 @@ draw_rect_bb:
     pop rbx
     pop rax
     ret
-draw_border_bb:
-    push r8; push r9; push r10; push r11
-    mov r11d, 1; call draw_rect_bb
-    pop r11; push r11
-    add r9d, r11d; dec r9d; mov r11d, 1; call draw_rect_bb
-    pop r11; pop r10; pop r9; pop r8
-    push r8; push r9; push r10; push r11
-    mov r10d, 1; call draw_rect_bb
-    pop r11; push r11
-    add r8d, r10d; dec r8d; mov r10d, 1; call draw_rect_bb
-    pop r11; pop r10; pop r9; pop r8
+        
+draw_cursor_bb:
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rsi
+    push r8
+    push r9
+
+    mov rsi, BACKBUFFER_ADDR
+    xor rcx, rcx                ; row = 0..11
+.d_row:
+    cmp rcx, 12
+    jge .d_done
+    mov eax, [mouse_y]
+    add eax, ecx
+    imul eax, 4096
+    mov edx, [mouse_x]
+    shl edx, 2
+    add eax, edx
+    lea r9, [rsi + rax]
+    xor r8, r8                  ; col = 0..11
+.d_col:
+    cmp r8, 12
+    jge .d_next
+    cmp r8, rcx
+    jg .d_skip
+    cmp r8, 0
+    je .d_bdr
+    cmp r8, rcx
+    je .d_bdr
+    cmp rcx, 11
+    je .d_bdr
+    mov dword [r9 + r8*4], 0x00FFFFFF
+    jmp .d_skip
+.d_bdr:
+    mov dword [r9 + r8*4], 0x00000000
+.d_skip:
+    inc r8
+    jmp .d_col
+.d_next:
+    inc rcx
+    jmp .d_row
+.d_done:
+    pop r9
+    pop r8
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
     ret
 
 draw_icon16_bb:
