@@ -840,6 +840,9 @@ main_loop:
     mov byte [dragging], 0
 
 .do_redraw:
+    in al, 0x64
+    test al, 1
+    jnz main_loop
     call redraw_frame
     jmp main_loop
 
@@ -955,38 +958,30 @@ handle_click:
     ret
 
 .check_dock:
-    cmp ebx, 688
+    cmp ebx, 686
     jl .hc_done
     cmp ebx, 758
     jg .hc_done
 
-    cmp eax, 266
+    cmp eax, 240
     jl .hc_done
-    cmp eax, 326
+    cmp eax, 340
     jle .open_0
-    cmp eax, 366
-    jl .hc_done
-    cmp eax, 426
+    cmp eax, 440
     jle .open_1
-    cmp eax, 466
-    jl .hc_done
-    cmp eax, 526
+    cmp eax, 540
     jle .open_2
-    cmp eax, 566
-    jl .hc_done
-    cmp eax, 626
+    cmp eax, 640
     jle .open_3
-    cmp eax, 666
-    jl .hc_done
-    cmp eax, 726
+    cmp eax, 740
     jle .open_4
 .hc_done:
     ret
-.open_0: mov byte [active_app], 0; mov byte [win_open], 1; ret
-.open_1: mov byte [active_app], 1; mov byte [win_open], 1; ret
-.open_2: mov byte [active_app], 2; mov byte [win_open], 1; ret
-.open_3: mov byte [active_app], 3; mov byte [win_open], 1; ret
-.open_4: mov byte [active_app], 4; mov byte [win_open], 1; ret
+.open_0: mov byte [active_app], 0; mov byte [win_open], 1; mov byte [dragging], 0; ret
+.open_1: mov byte [active_app], 1; mov byte [win_open], 1; mov byte [dragging], 0; ret
+.open_2: mov byte [active_app], 2; mov byte [win_open], 1; mov byte [dragging], 0; ret
+.open_3: mov byte [active_app], 3; mov byte [win_open], 1; mov byte [dragging], 0; ret
+.open_4: mov byte [active_app], 4; mov byte [win_open], 1; mov byte [dragging], 0; ret
 
 ; ---------------------------------------------------------
 ; Double-Buffered Render Pipeline
