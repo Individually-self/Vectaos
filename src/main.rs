@@ -1394,7 +1394,7 @@ init_ps2_mouse:
 ; ---------------------------------------------------------
 present_frame:
     push rsi; push rdi; push rcx
-    mov rsi, backbuffer
+    mov rsi, 0x00400000
     mov rdi, [fb_addr]
     mov rcx, 393216
     cld
@@ -1403,7 +1403,7 @@ present_frame:
     ret
 
 draw_cursor_bb:
-    mov rsi, backbuffer
+    mov rsi, 0x00400000
     mov rbx, 4096
     xor rcx, rcx
 .d_row:
@@ -1430,7 +1430,7 @@ draw_cursor_bb:
 
 draw_rect_bb:
     push rax; push rbx; push rcx; push rdx; push rdi; push rsi
-    mov rsi, backbuffer
+    mov rsi, 0x00400000
     mov rbx, 4096
     xor ecx, ecx
 .bb_row:
@@ -1463,7 +1463,7 @@ draw_border_bb:
 
 draw_icon16_bb:
     push rax; push rbx; push rcx; push rdx; push rdi; push rsi
-    mov rdi, backbuffer
+    mov rdi, 0x00400000
     mov rbx, 4096
     xor rcx, rcx
 .ic_row:
@@ -1510,7 +1510,7 @@ draw_char_bb:
     movzx rdi, al
     shl rdi, 3
     add rdi, font8x8
-    mov rsi, backbuffer
+    mov rsi, 0x00400000
     mov rbx, 4096
     xor rcx, rcx
 .dc_row:
