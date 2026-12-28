@@ -113,8 +113,8 @@ p2_table:     resb 4096
 p2_table_fb:  resb 4096      ; Maps 3GB..4GB (0xFD000000 framebuffer)
 stack_bottom: resb 16384
 stack_top:
+BACKBUFFER_ADDR equ 0x00400000
 
-backbuffer:   resd 786432    ; 1024 * 768 * 4 bytes (3 MB RAM double buffer)
 
 fb_addr:      resq 1
 fb_pitch:     resd 1
