@@ -116,6 +116,7 @@ win_open:     resb 1
 cursor_save:  resd 64      ; 8x8 backup pixels under cursor
 cli_buffer:   resb 64      ; Command line input buffer
 cli_len:      resb 1       ; Current length of CLI input
+cli_output:   resq 1       ; Pointer to last command output string
 
 section .rodata
 gdt64:
@@ -131,10 +132,18 @@ str_home_t:   db "VECTA Shell v2.0", 0
 str_home_b1:  db "Welcome to VECTA OS Interactive Shell.", 0
 str_home_b2:  db "Type 'help' or click dock icons below for apps.", 0
 cli_prompt:   db "vecta:/$ ", 0
-cli_help1:    db "Available Commands: help, sysinfo, clear, apps, ver", 0
+cli_help1:    db "Commands: help, clear, about, sysinfo, reboot", 0
 cli_help2:    db "Apps: shell [0]  browser [1]  calc [2]  files [3]  settings [4]", 0
 cli_sysinfo:  db "CPU: x86_64 Long Mode  |  RAM: 4GB Identity Mapped  |  VBE: 1024x768x32", 0
+cli_about:    db "VECTA OS v0.7 | Bare-metal x86_64 GUI + vectac compiler", 0
 cli_clear_msg:db "Console cleared. Ready for commands.", 0
+cli_unknown:  db "Unknown command. Type 'help' for commands.", 0
+
+cmd_help:     db "help", 0
+cmd_clear:    db "clear", 0
+cmd_about:    db "about", 0
+cmd_sysinfo:  db "sysinfo", 0
+cmd_reboot:   db "reboot", 0
 
 str_br_t:     db "VECTA Browser v1.2", 0
 str_br_b1:    db "URL: vecta://portal/offline-network", 0
@@ -301,6 +310,7 @@ long_mode_start:
     mov byte [win_open], 1
     mov byte [mouse_cycle], 0
     mov byte [cli_len], 0
+    mov qword [cli_output], cli_sysinfo
 
     call init_ps2_mouse
     call render_desktop
@@ -339,8 +349,16 @@ main_loop:
     je .cli_char_c
     cmp cl, 0x12              ; 'E'
     je .cli_char_e
+    cmp cl, 0x21              ; 'F'
+    je .cli_char_f
     cmp cl, 0x23              ; 'H'
     je .cli_char_h
+    cmp cl, 0x17              ; 'I'
+    je .cli_char_i
+    cmp cl, 0x26              ; 'L'
+    je .cli_char_l
+    cmp cl, 0x31              ; 'N'
+    je .cli_char_n
     cmp cl, 0x18              ; 'O'
     je .cli_char_o
     cmp cl, 0x19              ; 'P'
@@ -351,18 +369,28 @@ main_loop:
     je .cli_char_s
     cmp cl, 0x14              ; 'T'
     je .cli_char_t
+    cmp cl, 0x16              ; 'U'
+    je .cli_char_u
+    cmp cl, 0x15              ; 'Y'
+    je .cli_char_y
     jmp main_loop
 
 .cli_char_a: mov al, 'a'; call .cli_append_char; jmp main_loop
 .cli_char_b: mov al, 'b'; call .cli_append_char; jmp main_loop
 .cli_char_c: mov al, 'c'; call .cli_append_char; jmp main_loop
 .cli_char_e: mov al, 'e'; call .cli_append_char; jmp main_loop
+.cli_char_f: mov al, 'f'; call .cli_append_char; jmp main_loop
 .cli_char_h: mov al, 'h'; call .cli_append_char; jmp main_loop
+.cli_char_i: mov al, 'i'; call .cli_append_char; jmp main_loop
+.cli_char_l: mov al, 'l'; call .cli_append_char; jmp main_loop
+.cli_char_n: mov al, 'n'; call .cli_append_char; jmp main_loop
 .cli_char_o: mov al, 'o'; call .cli_append_char; jmp main_loop
 .cli_char_p: mov al, 'p'; call .cli_append_char; jmp main_loop
 .cli_char_r: mov al, 'r'; call .cli_append_char; jmp main_loop
 .cli_char_s: mov al, 's'; call .cli_append_char; jmp main_loop
 .cli_char_t: mov al, 't'; call .cli_append_char; jmp main_loop
+.cli_char_u: mov al, 'u'; call .cli_append_char; jmp main_loop
+.cli_char_y: mov al, 'y'; call .cli_append_char; jmp main_loop
 .cli_space:  mov al, ' '; call .cli_append_char; jmp main_loop
 
 .cli_backspace:
@@ -392,12 +420,109 @@ main_loop:
     ret
 
 .cli_enter:
+    ; Empty input -> just redraw
+    cmp byte [cli_buffer], 0
+    je .cli_reset
+
+    ; Check "reboot"
+    mov rsi, cli_buffer
+    mov rdi, cmd_reboot
+    call .str_eq
+    test eax, eax
+    jnz .do_reboot
+
+    ; Check "clear"
+    mov rsi, cli_buffer
+    mov rdi, cmd_clear
+    call .str_eq
+    test eax, eax
+    jnz .do_clear
+
+    ; Check "help"
+    mov rsi, cli_buffer
+    mov rdi, cmd_help
+    call .str_eq
+    test eax, eax
+    jnz .do_help
+
+    ; Check "about"
+    mov rsi, cli_buffer
+    mov rdi, cmd_about
+    call .str_eq
+    test eax, eax
+    jnz .do_about
+
+    ; Check "sysinfo"
+    mov rsi, cli_buffer
+    mov rdi, cmd_sysinfo
+    call .str_eq
+    test eax, eax
+    jnz .do_sysinfo
+
+    ; Fallback: Unknown command
+    mov qword [cli_output], cli_unknown
+    jmp .cli_reset
+
+.do_help:
+    mov qword [cli_output], cli_help1
+    jmp .cli_reset
+
+.do_about:
+    mov qword [cli_output], cli_about
+    jmp .cli_reset
+
+.do_sysinfo:
+    mov qword [cli_output], cli_sysinfo
+    jmp .cli_reset
+
+.do_clear:
+    mov qword [cli_output], cli_clear_msg
+    jmp .cli_reset
+
+.cli_reset:
     mov byte [cli_len], 0
     mov byte [cli_buffer], 0
     call render_desktop
     call save_cursor_bg
     call draw_cursor
     jmp main_loop
+
+.do_reboot:
+    cli
+.wait_kbc:
+    in al, 0x64
+    test al, 0x02
+    jnz .wait_kbc
+    mov al, 0xFE
+    out 0x64, al
+.halt_loop:
+    hlt
+    jmp .halt_loop
+
+; String comparison helper (RSI = str1, RDI = str2 -> EAX = 1 if equal)
+.str_eq:
+    push rsi
+    push rdi
+.se_loop:
+    mov al, [rsi]
+    mov bl, [rdi]
+    cmp al, bl
+    jne .se_no
+    test al, al
+    jz .se_yes
+    inc rsi
+    inc rdi
+    jmp .se_loop
+.se_yes:
+    mov eax, 1
+    pop rdi
+    pop rsi
+    ret
+.se_no:
+    xor eax, eax
+    pop rdi
+    pop rsi
+    ret
 
 .handle_mouse_byte:
     mov al, cl
@@ -759,9 +884,11 @@ render_desktop:
     mov r9d, 310
     mov r12d, 0x002ED573
     call draw_string
-    mov rsi, cli_sysinfo
+
+    ; Dynamic Command Output
+    mov rsi, [cli_output]
     mov r8d, 230
-    mov r9d, 350
+    mov r9d, 355
     mov r12d, 0x00FFA502
     call draw_string
 
