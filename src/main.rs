@@ -1567,7 +1567,7 @@ draw_char_bb:
     cmp r14, 8; jge .dc_next
     mov eax, 0x80
     push rcx; mov cl, r14b; shr eax, cl; pop rcx
-    test r13b, eax; jz .dc_skip
+    test r13b, al; jz .dc_skip
     mov [r15 + r14*4], r12d
 .dc_skip:
     inc r14; jmp .dc_col
