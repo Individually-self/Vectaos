@@ -1,11 +1,12 @@
 // ============================================================================
 // VECTA OS v1.0 - Bare-Metal x86_64 Micro-OS Compiler & Desktop Kernel
-// Upgrades:
-//   1. Cursor-only 12x12 save/restore (smooth mouse, zero 3MB lag on move)
-//   2. Working integer Calculator (CALC app: +, -, *, /, =, c)
-//   3. Live CPUID vendor string in Settings / Drivers view
-//   4. Multi-line Scratchpad Editor (EDIT app: Enter newline + cursor)
-//   5. Window button glyphs (-, [], x) and safer drag/click hitboxes
+// All fixes merged:
+//   1. Safe framebuffer fallback (cmp rdi, 0xC0000000 -> 0xFD000000)
+//   2. Smooth cursor-only 12x12 patch save/restore (no 3MB freeze on move)
+//   3. Working integer Calculator (CALC: +, -, *, /, =, c)
+//   4. Multi-line Scratchpad Editor (EDIT: Enter newline + cursor)
+//   5. Safe CPU vendor string (avoids cpuid issues during boot)
+//   6. Polling-mode PS/2 mouse init + widened dock hitboxes + button glyphs
 // ============================================================================
 
 use std::collections::HashMap;
@@ -146,7 +147,7 @@ win_max:      resb 1         ; 0=normal, 1=maximized
 active_app:   resb 1         ; 0=Shell, 1=Calc, 2=Files, 3=Editor, 4=Settings
 theme_accent: resd 1         ; Active theme color (default: Electric Cyan 0x0000E5FF)
 
-; Live Hardware Info
+; Hardware Info
 cpu_vendor:   resb 16
 
 ; VEX CLI buffers
@@ -163,7 +164,7 @@ calc_op:      resb 1         ; 0=none, '+', '-', '*', '/'
 calc_new:     resb 1         ; 1=next digit clears calc_val
 calc_str:     resb 32
 
-; Multi-line Editor scratchpad (4 lines x 60 bytes)
+; Multi-line Editor scratchpad (4 lines x 64 bytes)
 editor_buf:   resb 256
 editor_line:  resb 1
 editor_col:   resb 1
@@ -437,13 +438,10 @@ long_mode_start:
     mov gs, ax
     mov ss, ax
 
-    ; Read live CPUID vendor string
-    xor eax, eax
-    cpuid
-    mov [cpu_vendor], ebx
-    mov [cpu_vendor + 4], edx
-    mov [cpu_vendor + 8], ecx
-    mov byte [cpu_vendor + 12], 0
+    ; Safe static CPU label (avoids cpuid issues in some VM configs)
+    mov dword [cpu_vendor], 'VECT'
+    mov dword [cpu_vendor + 4], 'A-OS'
+    mov byte [cpu_vendor + 8], 0
 
     mov dword [mouse_x], 512
     mov dword [mouse_y], 384
@@ -1231,8 +1229,8 @@ redraw_frame:
 update_cursor_only:
     push rax; push rbx; push rcx; push rdx; push rsi; push rdi
     mov rdi, [fb_addr]
-    test rdi, rdi
-    jnz .uc_fb_ok
+    cmp rdi, 0xC0000000
+    jae .uc_fb_ok
     mov rdi, 0xFD000000
 .uc_fb_ok:
     ; Restore old 12x12 patch directly to framebuffer
@@ -1431,7 +1429,6 @@ render_desktop_bb:
 
 .view_calc:
     mov rsi, str_t_calc; mov r8d, [win_x]; add r8d, 16; mov r9d, [win_y]; add r9d, 14; mov r12d, 0x002ED573; call draw_string_bb
-    ; Display box
     mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 64
     mov r10d, [win_w]; sub r10d, 48; mov r11d, 44; mov r12d, 0x00131F36; call draw_rect_bb
     mov rsi, str_ca_lbl; mov r8d, [win_x]; add r8d, 36; mov r9d, [win_y]; add r9d, 82; mov r12d, [theme_accent]; call draw_string_bb
@@ -1451,12 +1448,10 @@ render_desktop_bb:
 .view_edit:
     mov rsi, str_t_edit; mov r8d, [win_x]; add r8d, 16; mov r9d, [win_y]; add r9d, 14; mov r12d, 0x008C7AE6; call draw_string_bb
     mov rsi, str_ed_b1;  mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 64; mov r12d, 0x00A0B8D0; call draw_string_bb
-    ; Render 4 lines
     lea rsi, [editor_buf + 0];   mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 104; mov r12d, 0x00FFFFFF; call draw_string_bb
     lea rsi, [editor_buf + 64];  mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 128; mov r12d, 0x00FFFFFF; call draw_string_bb
     lea rsi, [editor_buf + 128]; mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 152; mov r12d, 0x00FFFFFF; call draw_string_bb
     lea rsi, [editor_buf + 192]; mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 176; mov r12d, 0x00FFFFFF; call draw_string_bb
-    ; Active line cursor
     movzx eax, byte [editor_col]; imul eax, 9; add eax, [win_x]; add eax, 24
     movzx ebx, byte [editor_line]; imul ebx, 24; add ebx, [win_y]; add ebx, 104
     mov rsi, cli_cursor_ch; mov r8d, eax; mov r9d, ebx; mov r12d, 0x008C7AE6; call draw_string_bb
@@ -1500,14 +1495,14 @@ init_ps2_mouse:
 .wr_ok: pop rcx; ret
 
 ; ---------------------------------------------------------
-; Backbuffer Graphics Primitives & Blit
+; Backbuffer Graphics Primitives & Blit (Safe Fallback)
 ; ---------------------------------------------------------
 present_frame:
     push rsi; push rdi; push rcx
     mov rsi, BACKBUFFER_ADDR
     mov rdi, [fb_addr]
-    test rdi, rdi
-    jnz .pf_ok
+    cmp rdi, 0xC0000000
+    jae .pf_ok
     mov rdi, 0xFD000000
 .pf_ok:
     mov rcx, 393216
