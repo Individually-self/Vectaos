@@ -1344,7 +1344,14 @@ main_loop:
 .save_cycle:
     mov [mouse_cycle], bl
     jmp main_loop
-
+to_lower_al:
+    cmp al, 'A'
+    jb .tl_done
+    cmp al, 'Z'
+    ja .tl_done
+    add al, 32
+.tl_done:
+    ret
 ; ---------------------------------------------------------
 ; Editor & History Helpers
 ; ---------------------------------------------------------
