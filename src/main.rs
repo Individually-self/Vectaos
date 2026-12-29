@@ -1150,6 +1150,10 @@ main_loop:
     call redraw_frame
     jmp main_loop
 
+.save_cycle:
+    mov [mouse_cycle], bl
+    jmp main_loop
+
 to_lower_al:
     cmp al, 'A'
     jb .tl_done
@@ -1158,6 +1162,11 @@ to_lower_al:
     add al, 32
 .tl_done:
     ret
+
+; ---------------------------------------------------------
+; Editor & History Helpers
+; ---------------------------------------------------------
+clamp_editor_col:
 
 .str_eq:
     push rsi
