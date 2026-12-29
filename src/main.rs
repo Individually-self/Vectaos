@@ -1,12 +1,8 @@
 // ============================================================================
 // VECTA OS v1.0 - Bare-Metal x86_64 Micro-OS Compiler & Desktop Kernel
-// All fixes merged:
-//   1. Safe framebuffer fallback (cmp rdi, 0xC0000000 -> 0xFD000000)
-//   2. Smooth cursor-only 12x12 patch save/restore (no 3MB freeze on move)
-//   3. Working integer Calculator (CALC: +, -, *, /, =, c)
-//   4. Multi-line Scratchpad Editor (EDIT: Enter newline + cursor)
-//   5. Safe CPU vendor string (avoids cpuid issues during boot)
-//   6. Polling-mode PS/2 mouse init + widened dock hitboxes + button glyphs
+//
+// The kernel is emitted as NASM source. In NASM ';' starts a comment, so the
+// assembly below keeps ONE instruction per line.
 // ============================================================================
 
 use std::collections::HashMap;
@@ -94,7 +90,7 @@ DEFAULT ABS
 MB_MAGIC        equ 0x1BADB002
 MB_FLAGS        equ (1 << 0) | (1 << 1) | (1 << 2)
 MB_CHECKSUM     equ -(MB_MAGIC + MB_FLAGS)
-BACKBUFFER_ADDR equ 0x00400000   ; Fixed 4 MB RAM address (safe, inside 0..1GB)
+BACKBUFFER_ADDR equ 0x00400000   ; Fixed 4 MB RAM address
 
 section .multiboot
     align 4
@@ -112,7 +108,7 @@ section .bss
 p4_table:     resb 4096
 p3_table:     resb 4096
 p2_table:     resb 4096
-p2_table_fb:  resb 4096      ; Maps 3GB..4GB (0xFD000000 framebuffer)
+p2_table_fb:  resb 4096      ; Maps 3GB..4GB
 stack_bottom: resb 16384
 stack_top:
 
@@ -121,7 +117,6 @@ fb_pitch:     resd 1
 fb_width:     resd 1
 fb_height:    resd 1
 
-; Mouse & Smooth Cursor state
 mouse_x:      resd 1
 mouse_y:      resd 1
 prev_mx:      resd 1
@@ -132,40 +127,37 @@ mouse_btns:   resb 1
 prev_btns:    resb 1
 mouse_cycle:  resb 1
 mouse_pkt:    resb 3
+dirty:        resb 1         ; 1=full redraw still owed
+shift_down:   resb 1
 
 dragging:     resb 1
 drag_off_x:   resd 1
 drag_off_y:   resd 1
 
-; Window Manager state
 win_x:        resd 1
 win_y:        resd 1
 win_w:        resd 1
 win_h:        resd 1
-win_open:     resb 1         ; 0=closed/minimized, 1=open
-win_max:      resb 1         ; 0=normal, 1=maximized
-active_app:   resb 1         ; 0=Shell, 1=Calc, 2=Files, 3=Editor, 4=Settings
-theme_accent: resd 1         ; Active theme color (default: Electric Cyan 0x0000E5FF)
+win_open:     resb 1
+win_max:      resb 1
+active_app:   resb 1         ; 0=Shell, 1=Calc, 2=Files, 3=Editor, 4=System
+theme_accent: resd 1
 
-; Hardware Info
 cpu_vendor:   resb 16
 
-; VEX CLI buffers
 cli_buffer:   resb 64
 cli_len:      resb 1
 cli_out1:     resq 1
 cli_out2:     resq 1
 echo_buf:     resb 64
 
-; Working Calculator state
 calc_val:     resq 1
 calc_acc:     resq 1
 calc_op:      resb 1         ; 0=none, '+', '-', '*', '/'
-calc_new:     resb 1         ; 1=next digit clears calc_val
+calc_new:     resb 1         ; 1=next digit replaces calc_val
 calc_str:     resb 32
 
-; Multi-line Editor scratchpad (4 lines x 64 bytes)
-editor_buf:   resb 256
+editor_buf:   resb 256       ; 4 lines x 64 bytes
 editor_line:  resb 1
 editor_col:   resb 1
 
@@ -197,7 +189,6 @@ str_btn_min:    db "-", 0
 str_btn_max:    db "O", 0
 str_btn_cls:    db "X", 0
 
-; Native VEX Commands
 cmd_vex:        db "vex", 0
 cmd_pulse:      db "pulse", 0
 cmd_vcore:      db "vcore", 0
@@ -217,7 +208,6 @@ cmd_theme_cyan: db "theme cyan", 0
 cmd_theme_amb:  db "theme amber", 0
 cmd_theme_grn:  db "theme green", 0
 
-; Output messages
 out_ready1:     db "VEX v1.0 READY. SMOOTH CURSOR & CALC ACTIVE.", 0
 out_ready2:     db "TRY: VEX | PULSE | OPEN CALC | OPEN SYS | THEME AMBER", 0
 out_vex1:       db "CORE: VEX  PULSE  VCORE  WIPE  IGNITE  DOCK  ECHO <TXT>", 0
@@ -236,7 +226,6 @@ out_win_ok:     db "WINDOW STATE UPDATED.", 0
 out_unknown1:   db "UNKNOWN VEX INSTRUCTION.", 0
 out_unknown2:   db "TYPE 'VEX' TO LIST ALL SUPPORTED COMMANDS.", 0
 
-; App Content Strings
 str_sh_b1:      db "VECTA NATIVE SHELL. DRAG TITLE BAR TO MOVE WINDOW.", 0
 str_ca_lbl:     db "RESULT:", 0
 str_ca_b1:      db "KEYS: [0-9] DIGITS  [+] [-] [*] [/]  [=] ENTER  [C] CLR", 0
@@ -255,7 +244,6 @@ str_st_b2:      db "INPUT:       PS/2 KEYBOARD + MOUSE (POLLING MODE)", 0
 str_st_b3:      db "PAGING:      0-1GB IDENTITY + 3-4GB MMIO (0xFD000000)", 0
 str_st_b4:      db "THEMES:      'THEME CYAN' | 'THEME AMBER' | 'THEME GREEN'", 0
 
-; 16x16 Bitmap Icons (1bpp)
 icon_shell:
     dw 0b1111111111111111,0b1000000000000001,0b1000000000000001,0b1001000000000001
     dw 0b1000100000000001,0b1000010000000001,0b1000100000000001,0b1001000000000001
@@ -380,7 +368,6 @@ start:
     mov eax, p3_table
     or eax, 0b11
     mov [p4_table], eax
-
     mov eax, p2_table
     or eax, 0b11
     mov [p3_table], eax
@@ -395,7 +382,7 @@ start:
     cmp ecx, 512
     jne .map_p2
 
-    ; Map 3GB..4GB (0xC0000000..0xFFFFFFFF) for 0xFD000000 framebuffer
+    ; Map 3GB..4GB for the framebuffer
     mov eax, p2_table_fb
     or eax, 0b11
     mov [p3_table + 3 * 8], eax
@@ -437,8 +424,9 @@ long_mode_start:
     mov fs, ax
     mov gs, ax
     mov ss, ax
+    cld
 
-    ; Safe static CPU label (avoids cpuid issues in some VM configs)
+    ; Static CPU label: no cpuid during early boot
     mov dword [cpu_vendor], 'VECT'
     mov dword [cpu_vendor + 4], 'A-OS'
     mov byte [cpu_vendor + 8], 0
@@ -460,7 +448,10 @@ long_mode_start:
     mov byte [mouse_btns], 0
     mov byte [prev_btns], 0
     mov byte [mouse_cycle], 0
+    mov byte [dirty], 0
+    mov byte [shift_down], 0
     mov byte [cli_len], 0
+    mov byte [cli_buffer], 0
     mov byte [editor_line], 0
     mov byte [editor_col], 0
 
@@ -474,39 +465,65 @@ long_mode_start:
     mov qword [cli_out1], out_ready1
     mov qword [cli_out2], out_ready2
 
-    ; Render desktop BEFORE PS/2 mouse init so screen appears immediately
+    ; Render desktop BEFORE PS/2 mouse init so the screen appears immediately
     call redraw_frame
     call init_ps2_mouse
 
 main_loop:
     in al, 0x64
     test al, 1
-    jz main_loop
-    mov ah, al
+    jnz .have_byte
+    cmp byte [dirty], 1          ; Input drained: pay any owed redraw
+    jne main_loop
+    call redraw_frame
+    jmp main_loop
 
+.have_byte:
+    mov ah, al
     in al, 0x60
     mov cl, al
 
     test ah, 0x20
     jnz .handle_mouse_byte
 
+    cmp cl, 0x2A                 ; Shift press
+    je .shift_on
+    cmp cl, 0x36
+    je .shift_on
+    cmp cl, 0xAA                 ; Shift release
+    je .shift_off
+    cmp cl, 0xB6
+    je .shift_off
+
     test cl, 0x80
     jnz main_loop
 
-    cmp cl, 0x1C              ; Enter
+    cmp cl, 0x1C                 ; Enter
     je .on_enter
-    cmp cl, 0x0E              ; Backspace
+    cmp cl, 0x0E                 ; Backspace
     je .on_backspace
-    cmp cl, 0x4E              ; Keypad '+'
+    cmp cl, 0x4E                 ; Keypad '+'
     je .key_plus
 
     cmp cl, 0x39
-    jg main_loop
+    ja main_loop
     movzx rbx, cl
     mov al, [scancode_table + rbx]
     test al, al
     jz main_loop
 
+    cmp byte [shift_down], 1
+    jne .route_key
+    cmp al, '='
+    jne .chk_star
+    mov al, '+'
+    jmp .route_key
+.chk_star:
+    cmp al, '8'
+    jne .route_key
+    mov al, '*'
+
+.route_key:
     cmp byte [active_app], 1
     je .calc_key
     cmp byte [active_app], 3
@@ -514,11 +531,16 @@ main_loop:
     call .cli_append_char
     jmp main_loop
 
+.shift_on:
+    mov byte [shift_down], 1
+    jmp main_loop
+.shift_off:
+    mov byte [shift_down], 0
+    jmp main_loop
+
 .key_plus:
-    cmp byte [active_app], 1
-    jne main_loop
     mov al, '+'
-    jmp .calc_key
+    jmp .route_key
 
 .calc_key:
     cmp al, 'c'
@@ -528,7 +550,6 @@ main_loop:
     cmp al, '9'
     jg .calc_op_check
 
-    ; Digit pressed
     sub al, '0'
     movzx rcx, al
     cmp byte [calc_new], 1
@@ -557,12 +578,18 @@ main_loop:
     jmp main_loop
 
 .calc_set_op:
+    cmp byte [calc_new], 1       ; Two operators in a row: just replace
+    jne .op_apply
+    cmp byte [calc_op], 0
+    jne .op_store
+.op_apply:
     push rax
     call calc_apply_pending
     pop rax
-    mov [calc_op], al
     mov rbx, [calc_val]
     mov [calc_acc], rbx
+.op_store:
+    mov [calc_op], al
     mov byte [calc_new], 1
     jmp .calc_done
 
@@ -591,9 +618,9 @@ main_loop:
     imul edx, 64
     add edx, ecx
     mov [editor_buf + rdx], al
+    mov byte [editor_buf + rdx + 1], 0
     inc ecx
     mov [editor_col], cl
-    mov byte [editor_buf + rdx + 1], 0
     call redraw_frame
     jmp main_loop
 
@@ -638,7 +665,7 @@ main_loop:
     jz main_loop
     dec edx
     mov [editor_line], dl
-    mov ecx, 0
+    xor ecx, ecx
     mov esi, edx
     imul esi, 64
 .ep_len:
@@ -813,27 +840,51 @@ main_loop:
     mov qword [cli_out2], echo_buf
     jmp .cli_reset
 
-.do_vex:        mov qword [cli_out1], out_vex1;   mov qword [cli_out2], out_vex2;   jmp .cli_reset
-.do_pulse:      mov qword [cli_out1], out_pulse1; mov qword [cli_out2], out_pulse2; jmp .cli_reset
-.do_vcore:      mov qword [cli_out1], out_vcore1; mov qword [cli_out2], out_vcore2; jmp .cli_reset
-.do_wipe:       mov qword [cli_out1], out_wipe1;  mov qword [cli_out2], out_wipe2;  jmp .cli_reset
-.do_dock:       mov qword [cli_out1], out_dock1;  mov qword [cli_out2], out_dock2;  jmp .cli_reset
-.do_open_vex:   mov byte [active_app], 0; mov byte [win_open], 1; jmp .cli_reset
-.do_open_calc:  mov byte [active_app], 1; mov byte [win_open], 1; jmp .cli_reset
-.do_open_files: mov byte [active_app], 2; mov byte [win_open], 1; jmp .cli_reset
-.do_open_edit:  mov byte [active_app], 3; mov byte [win_open], 1; jmp .cli_reset
-.do_open_set:   mov byte [active_app], 4; mov byte [win_open], 1; jmp .cli_reset
+.do_vex:
+    mov qword [cli_out1], out_vex1
+    mov qword [cli_out2], out_vex2
+    jmp .cli_reset
+.do_pulse:
+    mov qword [cli_out1], out_pulse1
+    mov qword [cli_out2], out_pulse2
+    jmp .cli_reset
+.do_vcore:
+    mov qword [cli_out1], out_vcore1
+    mov qword [cli_out2], out_vcore2
+    jmp .cli_reset
+.do_wipe:
+    mov qword [cli_out1], out_wipe1
+    mov qword [cli_out2], out_wipe2
+    jmp .cli_reset
+.do_dock:
+    mov qword [cli_out1], out_dock1
+    mov qword [cli_out2], out_dock2
+    jmp .cli_reset
+.do_open_vex:
+    mov byte [active_app], 0
+    jmp .do_show
+.do_open_calc:
+    mov byte [active_app], 1
+    jmp .do_show
+.do_open_files:
+    mov byte [active_app], 2
+    jmp .do_show
+.do_open_edit:
+    mov byte [active_app], 3
+    jmp .do_show
+.do_open_set:
+    mov byte [active_app], 4
+.do_show:
+    mov byte [win_open], 1
+    mov byte [dragging], 0
+    jmp .cli_reset
 
 .do_win_min:
     mov byte [win_open], 0
-    mov qword [cli_out1], out_win_ok
-    mov qword [cli_out2], out_wipe2
-    jmp .cli_reset
+    jmp .win_ok
 .do_win_max:
     call toggle_maximize
-    mov qword [cli_out1], out_win_ok
-    mov qword [cli_out2], out_wipe2
-    jmp .cli_reset
+    jmp .win_ok
 .do_win_center:
     mov byte [win_max], 0
     mov dword [win_x], 180
@@ -841,25 +892,22 @@ main_loop:
     mov dword [win_w], 660
     mov dword [win_h], 460
     mov byte [win_open], 1
+.win_ok:
     mov qword [cli_out1], out_win_ok
     mov qword [cli_out2], out_wipe2
     jmp .cli_reset
 
 .do_theme_cyan:
     mov dword [theme_accent], 0x0000E5FF
-    mov qword [cli_out1], out_theme_ok
-    mov qword [cli_out2], out_wipe2
-    jmp .cli_reset
+    jmp .theme_ok
 .do_theme_amb:
     mov dword [theme_accent], 0x00FFA502
-    mov qword [cli_out1], out_theme_ok
-    mov qword [cli_out2], out_wipe2
-    jmp .cli_reset
+    jmp .theme_ok
 .do_theme_grn:
     mov dword [theme_accent], 0x002ED573
+.theme_ok:
     mov qword [cli_out1], out_theme_ok
     mov qword [cli_out2], out_wipe2
-    jmp .cli_reset
 
 .cli_reset:
     mov byte [cli_len], 0
@@ -932,7 +980,7 @@ main_loop:
     movzx rbx, byte [mouse_cycle]
     cmp rbx, 0
     jne .store_byte
-    test al, 0x08
+    test al, 0x08                ; First byte always has bit 3 set
     jz main_loop
 .store_byte:
     mov [mouse_pkt + rbx], al
@@ -946,7 +994,12 @@ main_loop:
     mov [prev_btns], ah
     mov [mouse_btns], al
 
-    movsx eax, byte [mouse_pkt + 1]
+    ; 9-bit signed deltas: sign bits live in the first packet byte
+    movzx eax, byte [mouse_pkt + 1]
+    test byte [mouse_pkt], 0x10
+    jz .dx_signed
+    sub eax, 256
+.dx_signed:
     add [mouse_x], eax
     cmp dword [mouse_x], 0
     jge .chk_x_max
@@ -957,7 +1010,11 @@ main_loop:
     mov dword [mouse_x], 1011
 
 .do_y:
-    movsx eax, byte [mouse_pkt + 2]
+    movzx eax, byte [mouse_pkt + 2]
+    test byte [mouse_pkt], 0x20
+    jz .dy_signed
+    sub eax, 256
+.dy_signed:
     sub [mouse_y], eax
     cmp dword [mouse_y], 0
     jge .chk_y_max
@@ -978,8 +1035,16 @@ main_loop:
 
     cmp byte [dragging], 1
     jne .cursor_only_move
+
+    ; Drag, clamped so the window stays on screen and above the dock
     mov eax, [mouse_x]
     sub eax, [drag_off_x]
+    mov ecx, 1016
+    sub ecx, [win_w]
+    cmp eax, ecx
+    jle .dx_max_ok
+    mov eax, ecx
+.dx_max_ok:
     cmp eax, 0
     jge .dx_ok
     xor eax, eax
@@ -987,6 +1052,12 @@ main_loop:
     mov [win_x], eax
     mov eax, [mouse_y]
     sub eax, [drag_off_y]
+    mov ecx, 678
+    sub ecx, [win_h]
+    cmp eax, ecx
+    jle .dy_max_ok
+    mov eax, ecx
+.dy_max_ok:
     cmp eax, 54
     jge .dy_ok
     mov eax, 54
@@ -1009,6 +1080,7 @@ main_loop:
     jmp main_loop
 
 .do_full_redraw:
+    mov byte [dirty], 1          ; Remember it even if we skip now
     in al, 0x64
     test al, 1
     jnz main_loop
@@ -1026,23 +1098,35 @@ calc_apply_pending:
     mov al, [calc_op]
     test al, al
     jz .cap_done
+    mov cl, al
     mov rax, [calc_acc]
     mov rbx, [calc_val]
-    cmp al, '+'
+    cmp cl, '+'
     je .cap_add
-    cmp al, '-'
+    cmp cl, '-'
     je .cap_sub
-    cmp al, '*'
+    cmp cl, '*'
     je .cap_mul
-    cmp al, '/'
+    cmp cl, '/'
     je .cap_div
     jmp .cap_done
-.cap_add: add rax, rbx; jmp .cap_save
-.cap_sub: sub rax, rbx; jmp .cap_save
-.cap_mul: imul rax, rbx; jmp .cap_save
+.cap_add:
+    add rax, rbx
+    jmp .cap_save
+.cap_sub:
+    sub rax, rbx
+    jmp .cap_save
+.cap_mul:
+    imul rax, rbx
+    jmp .cap_save
 .cap_div:
     test rbx, rbx
     jz .cap_done
+    cmp rbx, -1                  ; INT64_MIN / -1 would fault
+    jne .cap_idiv
+    neg rax
+    jmp .cap_save
+.cap_idiv:
     cqo
     idiv rbx
 .cap_save:
@@ -1051,7 +1135,11 @@ calc_apply_pending:
     ret
 
 format_calc_str:
-    push rax; push rbx; push rcx; push rdx; push rdi
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rdi
     mov rdi, calc_str
     mov rax, [calc_val]
     test rax, rax
@@ -1077,10 +1165,16 @@ format_calc_str:
     dec rcx
     jnz .fc_pop
     mov byte [rdi], 0
-    pop rdi; pop rdx; pop rcx; pop rbx; pop rax
+    pop rdi
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
     ret
 
 toggle_maximize:
+    mov byte [win_open], 1
+    mov byte [dragging], 0
     cmp byte [win_max], 1
     je .restore_win
     mov byte [win_max], 1
@@ -1088,7 +1182,6 @@ toggle_maximize:
     mov dword [win_y], 58
     mov dword [win_w], 992
     mov dword [win_h], 618
-    mov byte [win_open], 1
     ret
 .restore_win:
     mov byte [win_max], 0
@@ -1096,7 +1189,6 @@ toggle_maximize:
     mov dword [win_y], 120
     mov dword [win_w], 660
     mov dword [win_h], 460
-    mov byte [win_open], 1
     ret
 
 handle_click:
@@ -1192,279 +1284,572 @@ handle_click:
     jl .hc_done
     cmp ebx, 758
     jg .hc_done
-
     cmp eax, 240
     jl .hc_done
     cmp eax, 340
-    jle .open_0
+    jl .open_0
     cmp eax, 440
-    jle .open_1
+    jl .open_1
     cmp eax, 540
-    jle .open_2
+    jl .open_2
     cmp eax, 640
-    jle .open_3
+    jl .open_3
     cmp eax, 740
-    jle .open_4
+    jl .open_4
 .hc_done:
     ret
-.open_0: mov byte [active_app], 0; mov byte [win_open], 1; mov byte [dragging], 0; ret
-.open_1: mov byte [active_app], 1; mov byte [win_open], 1; mov byte [dragging], 0; ret
-.open_2: mov byte [active_app], 2; mov byte [win_open], 1; mov byte [dragging], 0; ret
-.open_3: mov byte [active_app], 3; mov byte [win_open], 1; mov byte [dragging], 0; ret
-.open_4: mov byte [active_app], 4; mov byte [win_open], 1; mov byte [dragging], 0; ret
+.open_0:
+    mov byte [active_app], 0
+    jmp .open_show
+.open_1:
+    mov byte [active_app], 1
+    jmp .open_show
+.open_2:
+    mov byte [active_app], 2
+    jmp .open_show
+.open_3:
+    mov byte [active_app], 3
+    jmp .open_show
+.open_4:
+    mov byte [active_app], 4
+.open_show:
+    mov byte [win_open], 1
+    mov byte [dragging], 0
+    ret
 
 ; ---------------------------------------------------------
 ; Double-Buffered Render Pipeline + Smooth Cursor Patch
 ; ---------------------------------------------------------
 redraw_frame:
+    mov byte [dirty], 0
     call render_desktop_bb
     call save_cursor_bg
-    mov eax, [mouse_x]; mov [prev_mx], eax
-    mov eax, [mouse_y]; mov [prev_my], eax
+    mov eax, [mouse_x]
+    mov [prev_mx], eax
+    mov eax, [mouse_y]
+    mov [prev_my], eax
     mov byte [cursor_saved], 1
     call draw_cursor_bb
     call present_frame
     ret
 
 update_cursor_only:
-    push rax; push rbx; push rcx; push rdx; push rsi; push rdi
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    push r8
     mov rdi, [fb_addr]
-    cmp rdi, 0xC0000000
+    mov eax, 0xC0000000          ; Zero-extends. A cmp imm32 would sign-extend
+    cmp rdi, rax
     jae .uc_fb_ok
-    mov rdi, 0xFD000000
+    mov edi, 0xFD000000
 .uc_fb_ok:
-    ; Restore old 12x12 patch directly to framebuffer
+    ; Restore old 12x12 patch
     cmp byte [cursor_saved], 1
     jne .uc_save
     mov rsi, cursor_bg
     xor rcx, rcx
 .uc_r_row:
-    cmp rcx, 12; jge .uc_save
-    mov eax, [prev_my]; add eax, ecx; imul eax, 4096
-    mov edx, [prev_mx]; shl edx, 2; add eax, edx
+    cmp rcx, 12
+    jge .uc_save
+    mov eax, [prev_my]
+    add eax, ecx
+    imul eax, 4096
+    mov edx, [prev_mx]
+    shl edx, 2
+    add eax, edx
     lea rbx, [rdi + rax]
     xor r8, r8
 .uc_r_col:
-    cmp r8, 12; jge .uc_r_next
+    cmp r8, 12
+    jge .uc_r_next
     mov eax, [rsi]
     mov [rbx + r8*4], eax
     add rsi, 4
-    inc r8; jmp .uc_r_col
+    inc r8
+    jmp .uc_r_col
 .uc_r_next:
-    inc rcx; jmp .uc_r_row
+    inc rcx
+    jmp .uc_r_row
 
 .uc_save:
-    ; Save new 12x12 patch from framebuffer
-    mov eax, [mouse_x]; mov [prev_mx], eax
-    mov eax, [mouse_y]; mov [prev_my], eax
+    ; Save new 12x12 patch
+    mov eax, [mouse_x]
+    mov [prev_mx], eax
+    mov eax, [mouse_y]
+    mov [prev_my], eax
     mov rsi, cursor_bg
     xor rcx, rcx
 .uc_s_row:
-    cmp rcx, 12; jge .uc_draw
-    mov eax, [mouse_y]; add eax, ecx; imul eax, 4096
-    mov edx, [mouse_x]; shl edx, 2; add eax, edx
+    cmp rcx, 12
+    jge .uc_draw
+    mov eax, [mouse_y]
+    add eax, ecx
+    imul eax, 4096
+    mov edx, [mouse_x]
+    shl edx, 2
+    add eax, edx
     lea rbx, [rdi + rax]
     xor r8, r8
 .uc_s_col:
-    cmp r8, 12; jge .uc_s_next
+    cmp r8, 12
+    jge .uc_s_next
     mov eax, [rbx + r8*4]
     mov [rsi], eax
     add rsi, 4
-    inc r8; jmp .uc_s_col
+    inc r8
+    jmp .uc_s_col
 .uc_s_next:
-    inc rcx; jmp .uc_s_row
+    inc rcx
+    jmp .uc_s_row
 
 .uc_draw:
     mov byte [cursor_saved], 1
-    ; Draw cursor directly onto framebuffer
     xor rcx, rcx
 .uc_d_row:
-    cmp rcx, 12; jge .uc_done
-    mov eax, [mouse_y]; add eax, ecx; imul eax, 4096
-    mov edx, [mouse_x]; shl edx, 2; add eax, edx
+    cmp rcx, 12
+    jge .uc_done
+    mov eax, [mouse_y]
+    add eax, ecx
+    imul eax, 4096
+    mov edx, [mouse_x]
+    shl edx, 2
+    add eax, edx
     lea rbx, [rdi + rax]
     xor r8, r8
 .uc_d_col:
-    cmp r8, 12; jge .uc_d_next
-    cmp r8, rcx; jg .uc_d_skip
-    cmp r8, 0; je .uc_d_bdr
-    cmp r8, rcx; je .uc_d_bdr
-    cmp rcx, 11; je .uc_d_bdr
+    cmp r8, 12
+    jge .uc_d_next
+    cmp r8, rcx
+    jg .uc_d_skip
+    cmp r8, 0
+    je .uc_d_bdr
+    cmp r8, rcx
+    je .uc_d_bdr
+    cmp rcx, 11
+    je .uc_d_bdr
     mov dword [rbx + r8*4], 0x00FFFFFF
     jmp .uc_d_skip
 .uc_d_bdr:
     mov dword [rbx + r8*4], 0x00000000
 .uc_d_skip:
-    inc r8; jmp .uc_d_col
+    inc r8
+    jmp .uc_d_col
 .uc_d_next:
-    inc rcx; jmp .uc_d_row
+    inc rcx
+    jmp .uc_d_row
 .uc_done:
-    pop rdi; pop rsi; pop rdx; pop rcx; pop rbx; pop rax
+    pop r8
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
     ret
 
 save_cursor_bg:
-    push rax; push rbx; push rcx; push rdx; push rsi; push rdi; push r8
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    push r8
     mov rdi, BACKBUFFER_ADDR
     mov rsi, cursor_bg
     xor rcx, rcx
 .sc_row:
-    cmp rcx, 12; jge .sc_done
-    mov eax, [mouse_y]; add eax, ecx; imul eax, 4096
-    mov edx, [mouse_x]; shl edx, 2; add eax, edx
+    cmp rcx, 12
+    jge .sc_done
+    mov eax, [mouse_y]
+    add eax, ecx
+    imul eax, 4096
+    mov edx, [mouse_x]
+    shl edx, 2
+    add eax, edx
     lea rbx, [rdi + rax]
     xor r8, r8
 .sc_col:
-    cmp r8, 12; jge .sc_next
+    cmp r8, 12
+    jge .sc_next
     mov eax, [rbx + r8*4]
     mov [rsi], eax
     add rsi, 4
-    inc r8; jmp .sc_col
+    inc r8
+    jmp .sc_col
 .sc_next:
-    inc rcx; jmp .sc_row
+    inc rcx
+    jmp .sc_row
 .sc_done:
-    pop r8; pop rdi; pop rsi; pop rdx; pop rcx; pop rbx; pop rax
+    pop r8
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
     ret
 
 render_desktop_bb:
-    mov r8d, 0; mov r9d, 0; mov r10d, 1024; mov r11d, 768; mov r12d, 0x00050811
+    mov r8d, 0
+    mov r9d, 0
+    mov r10d, 1024
+    mov r11d, 768
+    mov r12d, 0x00050811
     call draw_rect_bb
 
-    mov r8d, 0; mov r9d, 460; mov r10d, 1024; mov r11d, 308; mov r12d, 0x000B1426
+    mov r9d, 460
+    mov r11d, 308
+    mov r12d, 0x000B1426
     call draw_rect_bb
 
-    mov r8d, 0; mov r9d, 460; mov r10d, 1024; mov r11d, 1; mov r12d, 0x001D2F52
+    mov r11d, 1
+    mov r12d, 0x001D2F52
     call draw_rect_bb
 
     ; Top Bar
-    mov r8d, 16; mov r9d, 10; mov r10d, 992; mov r11d, 38; mov r12d, 0x000E1628
+    mov r8d, 16
+    mov r9d, 10
+    mov r10d, 992
+    mov r11d, 38
+    mov r12d, 0x000E1628
     call draw_rect_bb
-    mov r8d, 16; mov r9d, 48; mov r10d, 992; mov r11d, 2; mov r12d, [theme_accent]
+    mov r9d, 48
+    mov r11d, 2
+    mov r12d, [theme_accent]
     call draw_rect_bb
 
-    mov rsi, icon_shell; mov r8d, 26; mov r9d, 21; mov r12d, [theme_accent]
+    mov rsi, icon_shell
+    mov r8d, 26
+    mov r9d, 21
     call draw_icon16_bb
-    mov rsi, str_topbar; mov r8d, 54; mov r9d, 25; mov r12d, 0x00E0F7FF
+    mov rsi, str_topbar
+    mov r8d, 54
+    mov r9d, 25
+    mov r12d, 0x00E0F7FF
     call draw_string_bb
 
     ; Bottom Dock
-    mov r8d, 232; mov r9d, 686; mov r10d, 526; mov r11d, 72; mov r12d, 0x000E1628
+    mov r8d, 232
+    mov r9d, 686
+    mov r10d, 526
+    mov r11d, 72
+    mov r12d, 0x000E1628
     call draw_rect_bb
-    mov r8d, 232; mov r9d, 686; mov r10d, 526; mov r11d, 72; mov r12d, 0x0024385E
+    mov r12d, 0x0024385E
     call draw_border_bb
 
-    mov rsi, icon_shell; mov r8d, 286; mov r9d, 704; mov r12d, [theme_accent]; call draw_icon16_bb
-    mov rsi, str_dock_1; mov r8d, 280; mov r9d, 736; mov r12d, 0x00FFFFFF;     call draw_string_bb
+    ; Dock icons
+    mov r9d, 704
+    mov rsi, icon_shell
+    mov r8d, 286
+    mov r12d, [theme_accent]
+    call draw_icon16_bb
+    mov rsi, icon_calc
+    mov r8d, 386
+    mov r12d, 0x002ED573
+    call draw_icon16_bb
+    mov rsi, icon_files
+    mov r8d, 486
+    mov r12d, 0x00FFA502
+    call draw_icon16_bb
+    mov rsi, icon_edit
+    mov r8d, 586
+    mov r12d, 0x008C7AE6
+    call draw_icon16_bb
+    mov rsi, icon_set
+    mov r8d, 686
+    mov r12d, 0x00FF4B5C
+    call draw_icon16_bb
 
-    mov rsi, icon_calc;  mov r8d, 386; mov r9d, 704; mov r12d, 0x002ED573;     call draw_icon16_bb
-    mov rsi, str_dock_2; mov r8d, 376; mov r9d, 736; mov r12d, 0x00FFFFFF;     call draw_string_bb
+    ; Dock labels
+    mov r9d, 736
+    mov r12d, 0x00FFFFFF
+    mov rsi, str_dock_1
+    mov r8d, 280
+    call draw_string_bb
+    mov rsi, str_dock_2
+    mov r8d, 376
+    call draw_string_bb
+    mov rsi, str_dock_3
+    mov r8d, 472
+    call draw_string_bb
+    mov rsi, str_dock_4
+    mov r8d, 576
+    call draw_string_bb
+    mov rsi, str_dock_5
+    mov r8d, 680
+    call draw_string_bb
 
-    mov rsi, icon_files; mov r8d, 486; mov r9d, 704; mov r12d, 0x00FFA502;     call draw_icon16_bb
-    mov rsi, str_dock_3; mov r8d, 472; mov r9d, 736; mov r12d, 0x00FFFFFF;     call draw_string_bb
-
-    mov rsi, icon_edit;  mov r8d, 586; mov r9d, 704; mov r12d, 0x008C7AE6;     call draw_icon16_bb
-    mov rsi, str_dock_4; mov r8d, 576; mov r9d, 736; mov r12d, 0x00FFFFFF;     call draw_string_bb
-
-    mov rsi, icon_set;   mov r8d, 686; mov r9d, 704; mov r12d, 0x00FF4B5C;     call draw_icon16_bb
-    mov rsi, str_dock_5; mov r8d, 680; mov r9d, 736; mov r12d, 0x00FFFFFF;     call draw_string_bb
-
-    ; Active dock indicator bar
-    movzx eax, byte [active_app]; imul eax, 100; add eax, 274
-    mov r8d, eax; mov r9d, 752; mov r10d, 40; mov r11d, 3; mov r12d, [theme_accent]
+    ; Active dock indicator
+    movzx eax, byte [active_app]
+    imul eax, 100
+    add eax, 274
+    mov r8d, eax
+    mov r9d, 752
+    mov r10d, 40
+    mov r11d, 3
+    mov r12d, [theme_accent]
     call draw_rect_bb
 
     cmp byte [win_open], 1
     jne .rd_done
 
     ; Window shadow & body
-    mov r8d, [win_x]; add r8d, 8; mov r9d, [win_y]; add r9d, 8
-    mov r10d, [win_w]; mov r11d, [win_h]; mov r12d, 0x00020408
+    mov r8d, [win_x]
+    add r8d, 8
+    mov r9d, [win_y]
+    add r9d, 8
+    mov r10d, [win_w]
+    mov r11d, [win_h]
+    mov r12d, 0x00020408
     call draw_rect_bb
 
-    mov r8d, [win_x]; mov r9d, [win_y]; mov r10d, [win_w]; mov r11d, [win_h]; mov r12d, 0x000D1526
+    mov r8d, [win_x]
+    mov r9d, [win_y]
+    mov r12d, 0x000D1526
     call draw_rect_bb
-    mov r8d, [win_x]; mov r9d, [win_y]; mov r10d, [win_w]; mov r11d, [win_h]; mov r12d, [theme_accent]
+    mov r12d, [theme_accent]
     call draw_border_bb
 
     ; Title bar
-    mov r8d, [win_x]; mov r9d, [win_y]; mov r10d, [win_w]; mov r11d, 36; mov r12d, 0x0017243D
+    mov r11d, 36
+    mov r12d, 0x0017243D
     call draw_rect_bb
 
-    ; Close (Red) + X glyph
-    mov r8d, [win_x]; add r8d, [win_w]; sub r8d, 28; mov r9d, [win_y]; add r9d, 10
-    mov r10d, 16; mov r11d, 16; mov r12d, 0x00FF4B5C; call draw_rect_bb
-    mov rsi, str_btn_cls; mov r8d, [win_x]; add r8d, [win_w]; sub r8d, 24
-    mov r9d, [win_y]; add r9d, 14; mov r12d, 0x00FFFFFF; call draw_string_bb
+    ; Close (Red) + X
+    mov r8d, [win_x]
+    add r8d, [win_w]
+    sub r8d, 28
+    mov r9d, [win_y]
+    add r9d, 10
+    mov r10d, 16
+    mov r11d, 16
+    mov r12d, 0x00FF4B5C
+    call draw_rect_bb
+    mov rsi, str_btn_cls
+    add r8d, 4
+    add r9d, 4
+    mov r12d, 0x00FFFFFF
+    call draw_string_bb
 
-    ; Max (Yellow) + O glyph
-    mov r8d, [win_x]; add r8d, [win_w]; sub r8d, 54; mov r9d, [win_y]; add r9d, 10
-    mov r10d, 16; mov r11d, 16; mov r12d, 0x00FFC83D; call draw_rect_bb
-    mov rsi, str_btn_max; mov r8d, [win_x]; add r8d, [win_w]; sub r8d, 50
-    mov r9d, [win_y]; add r9d, 14; mov r12d, 0x00000000; call draw_string_bb
+    ; Max (Yellow) + O
+    sub r8d, 30
+    sub r9d, 4
+    mov r12d, 0x00FFC83D
+    call draw_rect_bb
+    mov rsi, str_btn_max
+    add r8d, 4
+    add r9d, 4
+    mov r12d, 0x00000000
+    call draw_string_bb
 
-    ; Min (Green) + - glyph
-    mov r8d, [win_x]; add r8d, [win_w]; sub r8d, 80; mov r9d, [win_y]; add r9d, 10
-    mov r10d, 16; mov r11d, 16; mov r12d, 0x002ED573; call draw_rect_bb
-    mov rsi, str_btn_min; mov r8d, [win_x]; add r8d, [win_w]; sub r8d, 76
-    mov r9d, [win_y]; add r9d, 14; mov r12d, 0x00000000; call draw_string_bb
+    ; Min (Green) + -
+    sub r8d, 30
+    sub r9d, 4
+    mov r12d, 0x002ED573
+    call draw_rect_bb
+    mov rsi, str_btn_min
+    add r8d, 4
+    add r9d, 4
+    mov r12d, 0x00000000
+    call draw_string_bb
 
     movzx eax, byte [active_app]
-    cmp eax, 1; je .view_calc
-    cmp eax, 2; je .view_files
-    cmp eax, 3; je .view_edit
-    cmp eax, 4; je .view_set
+    cmp eax, 1
+    je .view_calc
+    cmp eax, 2
+    je .view_files
+    cmp eax, 3
+    je .view_edit
+    cmp eax, 4
+    je .view_set
 
 .view_shell:
-    mov rsi, str_t_shell; mov r8d, [win_x]; add r8d, 16; mov r9d, [win_y]; add r9d, 14; mov r12d, [theme_accent]; call draw_string_bb
-    mov rsi, str_sh_b1;   mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 64; mov r12d, 0x00FFFFFF; call draw_string_bb
-    mov rsi, [cli_out1];  mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 110; mov r12d, 0x002ED573; call draw_string_bb
-    mov rsi, [cli_out2];  mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 138; mov r12d, 0x00FFA502; call draw_string_bb
+    mov rsi, str_t_shell
+    mov r8d, [win_x]
+    add r8d, 16
+    mov r9d, [win_y]
+    add r9d, 14
+    mov r12d, [theme_accent]
+    call draw_string_bb
+    mov rsi, str_sh_b1
+    add r8d, 8
+    add r9d, 50
+    mov r12d, 0x00FFFFFF
+    call draw_string_bb
+    mov rsi, [cli_out1]
+    add r9d, 46
+    mov r12d, 0x002ED573
+    call draw_string_bb
+    mov rsi, [cli_out2]
+    add r9d, 28
+    mov r12d, 0x00FFA502
+    call draw_string_bb
 
-    mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 210
-    mov r10d, [win_w]; sub r10d, 48; mov r11d, 34; mov r12d, 0x00131F36; call draw_rect_bb
-    mov rsi, cli_prompt; mov r8d, [win_x]; add r8d, 34; mov r9d, [win_y]; add r9d, 223; mov r12d, [theme_accent]; call draw_string_bb
-    mov rsi, cli_buffer; mov r8d, [win_x]; add r8d, 82; mov r9d, [win_y]; add r9d, 223; mov r12d, 0x00FFFFFF; call draw_string_bb
-    movzx eax, byte [cli_len]; imul eax, 9; add eax, [win_x]; add eax, 82
-    mov rsi, cli_cursor_ch; mov r8d, eax; mov r9d, [win_y]; add r9d, 223; mov r12d, [theme_accent]; call draw_string_bb
+    mov r9d, [win_y]
+    add r9d, 210
+    mov r10d, [win_w]
+    sub r10d, 48
+    mov r11d, 34
+    mov r12d, 0x00131F36
+    call draw_rect_bb
+    add r9d, 13
+    mov rsi, cli_prompt
+    add r8d, 10
+    mov r12d, [theme_accent]
+    call draw_string_bb
+    mov rsi, cli_buffer
+    add r8d, 48
+    mov r12d, 0x00FFFFFF
+    call draw_string_bb
+    movzx eax, byte [cli_len]
+    imul eax, 9
+    add r8d, eax
+    mov rsi, cli_cursor_ch
+    mov r12d, [theme_accent]
+    call draw_string_bb
     jmp .rd_done
 
 .view_calc:
-    mov rsi, str_t_calc; mov r8d, [win_x]; add r8d, 16; mov r9d, [win_y]; add r9d, 14; mov r12d, 0x002ED573; call draw_string_bb
-    mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 64
-    mov r10d, [win_w]; sub r10d, 48; mov r11d, 44; mov r12d, 0x00131F36; call draw_rect_bb
-    mov rsi, str_ca_lbl; mov r8d, [win_x]; add r8d, 36; mov r9d, [win_y]; add r9d, 82; mov r12d, [theme_accent]; call draw_string_bb
-    mov rsi, calc_str;   mov r8d, [win_x]; add r8d, 110; mov r9d, [win_y]; add r9d, 82; mov r12d, 0x00FFFFFF; call draw_string_bb
-    mov rsi, str_ca_b1;  mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 138; mov r12d, 0x00A0B8D0; call draw_string_bb
-    mov rsi, str_ca_b2;  mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 168; mov r12d, 0x002ED573; call draw_string_bb
+    mov rsi, str_t_calc
+    mov r8d, [win_x]
+    add r8d, 16
+    mov r9d, [win_y]
+    add r9d, 14
+    mov r12d, 0x002ED573
+    call draw_string_bb
+    add r8d, 8
+    add r9d, 50
+    mov r10d, [win_w]
+    sub r10d, 48
+    mov r11d, 44
+    mov r12d, 0x00131F36
+    call draw_rect_bb
+    add r9d, 18
+    mov rsi, str_ca_lbl
+    add r8d, 12
+    mov r12d, [theme_accent]
+    call draw_string_bb
+    mov rsi, calc_str
+    add r8d, 74
+    mov r12d, 0x00FFFFFF
+    call draw_string_bb
+    mov r8d, [win_x]
+    add r8d, 24
+    mov rsi, str_ca_b1
+    add r9d, 56
+    mov r12d, 0x00A0B8D0
+    call draw_string_bb
+    mov rsi, str_ca_b2
+    add r9d, 30
+    mov r12d, 0x002ED573
+    call draw_string_bb
     jmp .rd_done
 
 .view_files:
-    mov rsi, str_t_files; mov r8d, [win_x]; add r8d, 16; mov r9d, [win_y]; add r9d, 14; mov r12d, 0x00FFA502; call draw_string_bb
-    mov rsi, str_fl_b1;   mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 74; mov r12d, [theme_accent]; call draw_string_bb
-    mov rsi, str_fl_b2;   mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 114; mov r12d, 0x00FFFFFF; call draw_string_bb
-    mov rsi, str_fl_b3;   mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 144; mov r12d, 0x00FFFFFF; call draw_string_bb
-    mov rsi, str_fl_b4;   mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 174; mov r12d, 0x00A0B8D0; call draw_string_bb
+    mov rsi, str_t_files
+    mov r8d, [win_x]
+    add r8d, 16
+    mov r9d, [win_y]
+    add r9d, 14
+    mov r12d, 0x00FFA502
+    call draw_string_bb
+    add r8d, 8
+    mov rsi, str_fl_b1
+    add r9d, 60
+    mov r12d, [theme_accent]
+    call draw_string_bb
+    mov rsi, str_fl_b2
+    add r9d, 40
+    mov r12d, 0x00FFFFFF
+    call draw_string_bb
+    mov rsi, str_fl_b3
+    add r9d, 30
+    call draw_string_bb
+    mov rsi, str_fl_b4
+    add r9d, 30
+    mov r12d, 0x00A0B8D0
+    call draw_string_bb
     jmp .rd_done
 
 .view_edit:
-    mov rsi, str_t_edit; mov r8d, [win_x]; add r8d, 16; mov r9d, [win_y]; add r9d, 14; mov r12d, 0x008C7AE6; call draw_string_bb
-    mov rsi, str_ed_b1;  mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 64; mov r12d, 0x00A0B8D0; call draw_string_bb
-    lea rsi, [editor_buf + 0];   mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 104; mov r12d, 0x00FFFFFF; call draw_string_bb
-    lea rsi, [editor_buf + 64];  mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 128; mov r12d, 0x00FFFFFF; call draw_string_bb
-    lea rsi, [editor_buf + 128]; mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 152; mov r12d, 0x00FFFFFF; call draw_string_bb
-    lea rsi, [editor_buf + 192]; mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 176; mov r12d, 0x00FFFFFF; call draw_string_bb
-    movzx eax, byte [editor_col]; imul eax, 9; add eax, [win_x]; add eax, 24
-    movzx ebx, byte [editor_line]; imul ebx, 24; add ebx, [win_y]; add ebx, 104
-    mov rsi, cli_cursor_ch; mov r8d, eax; mov r9d, ebx; mov r12d, 0x008C7AE6; call draw_string_bb
+    mov rsi, str_t_edit
+    mov r8d, [win_x]
+    add r8d, 16
+    mov r9d, [win_y]
+    add r9d, 14
+    mov r12d, 0x008C7AE6
+    call draw_string_bb
+    add r8d, 8
+    mov rsi, str_ed_b1
+    add r9d, 50
+    mov r12d, 0x00A0B8D0
+    call draw_string_bb
+    add r9d, 40
+    mov r12d, 0x00FFFFFF
+    mov rsi, editor_buf
+    call draw_string_bb
+    add r9d, 24
+    mov rsi, editor_buf + 64
+    call draw_string_bb
+    add r9d, 24
+    mov rsi, editor_buf + 128
+    call draw_string_bb
+    add r9d, 24
+    mov rsi, editor_buf + 192
+    call draw_string_bb
+    movzx eax, byte [editor_col]
+    imul eax, 9
+    add r8d, eax
+    movzx eax, byte [editor_line]
+    imul eax, 24
+    mov r9d, [win_y]
+    add r9d, 104
+    add r9d, eax
+    mov rsi, cli_cursor_ch
+    mov r12d, 0x008C7AE6
+    call draw_string_bb
     jmp .rd_done
 
 .view_set:
-    mov rsi, str_t_set;  mov r8d, [win_x]; add r8d, 16; mov r9d, [win_y]; add r9d, 14; mov r12d, 0x00FF4B5C; call draw_string_bb
-    mov rsi, str_st_cpu; mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 74; mov r12d, [theme_accent]; call draw_string_bb
-    mov rsi, cpu_vendor; mov r8d, [win_x]; add r8d, 140; mov r9d, [win_y]; add r9d, 74; mov r12d, 0x00FFFFFF; call draw_string_bb
-    mov rsi, str_st_b1;  mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 114; mov r12d, 0x002ED573; call draw_string_bb
-    mov rsi, str_st_b2;  mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 144; mov r12d, 0x00FFFFFF; call draw_string_bb
-    mov rsi, str_st_b3;  mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 174; mov r12d, 0x00FFA502; call draw_string_bb
-    mov rsi, str_st_b4;  mov r8d, [win_x]; add r8d, 24; mov r9d, [win_y]; add r9d, 214; mov r12d, [theme_accent]; call draw_string_bb
+    mov rsi, str_t_set
+    mov r8d, [win_x]
+    add r8d, 16
+    mov r9d, [win_y]
+    add r9d, 14
+    mov r12d, 0x00FF4B5C
+    call draw_string_bb
+    add r8d, 8
+    add r9d, 60
+    mov rsi, str_st_cpu
+    mov r12d, [theme_accent]
+    call draw_string_bb
+    mov rsi, cpu_vendor
+    add r8d, 117
+    mov r12d, 0x00FFFFFF
+    call draw_string_bb
+    sub r8d, 117
+    mov rsi, str_st_b1
+    add r9d, 40
+    mov r12d, 0x002ED573
+    call draw_string_bb
+    mov rsi, str_st_b2
+    add r9d, 30
+    mov r12d, 0x00FFFFFF
+    call draw_string_bb
+    mov rsi, str_st_b3
+    add r9d, 30
+    mov r12d, 0x00FFA502
+    call draw_string_bb
+    mov rsi, str_st_b4
+    add r9d, 40
+    mov r12d, [theme_accent]
+    call draw_string_bb
 
 .rd_done:
     ret
@@ -1473,169 +1858,332 @@ render_desktop_bb:
 ; PS/2 Mouse Init (Polling Mode)
 ; ---------------------------------------------------------
 init_ps2_mouse:
-    call .wait_write; mov al, 0xA8; out 0x64, al
-    call .wait_write; mov al, 0x20; out 0x64, al
-    call .wait_read;  in al, 0x60;  and al, 0xFD; push rax
-    call .wait_write; mov al, 0x60; out 0x64, al
-    call .wait_write; pop rax;      out 0x60, al
-    call .wait_write; mov al, 0xD4; out 0x64, al
-    call .wait_write; mov al, 0xF6; out 0x60, al; call .wait_read; in al, 0x60
-    call .wait_write; mov al, 0xD4; out 0x64, al
-    call .wait_write; mov al, 0xF4; out 0x60, al; call .wait_read; in al, 0x60
+    call .wait_write
+    mov al, 0xA8                 ; Enable aux port
+    out 0x64, al
+    call .wait_write
+    mov al, 0x20                 ; Read config byte
+    out 0x64, al
+    call .wait_read
+    in al, 0x60
+    and al, 0xFD                 ; IRQ12 off (polling)
+    push rax
+    call .wait_write
+    mov al, 0x60                 ; Write config byte
+    out 0x64, al
+    call .wait_write
+    pop rax
+    out 0x60, al
+    call .wait_write
+    mov al, 0xD4
+    out 0x64, al
+    call .wait_write
+    mov al, 0xF6                 ; Set defaults
+    out 0x60, al
+    call .wait_read
+    in al, 0x60
+    call .wait_write
+    mov al, 0xD4
+    out 0x64, al
+    call .wait_write
+    mov al, 0xF4                 ; Enable reporting
+    out 0x60, al
+    call .wait_read
+    in al, 0x60
     ret
 
 .wait_write:
-    push rcx; mov ecx, 100000
-.ww_l: in al, 0x64; test al, 2; jz .ww_ok; dec ecx; jnz .ww_l
-.ww_ok: pop rcx; ret
+    push rcx
+    mov ecx, 100000
+.ww_l:
+    in al, 0x64
+    test al, 2
+    jz .ww_ok
+    dec ecx
+    jnz .ww_l
+.ww_ok:
+    pop rcx
+    ret
 
 .wait_read:
-    push rcx; mov ecx, 100000
-.wr_l: in al, 0x64; test al, 1; jnz .wr_ok; dec ecx; jnz .wr_l
-.wr_ok: pop rcx; ret
+    push rcx
+    mov ecx, 100000
+.wr_l:
+    in al, 0x64
+    test al, 1
+    jnz .wr_ok
+    dec ecx
+    jnz .wr_l
+.wr_ok:
+    pop rcx
+    ret
 
 ; ---------------------------------------------------------
 ; Backbuffer Graphics Primitives & Blit (Safe Fallback)
 ; ---------------------------------------------------------
 present_frame:
-    push rsi; push rdi; push rcx
+    push rax
+    push rsi
+    push rdi
+    push rcx
     mov rsi, BACKBUFFER_ADDR
     mov rdi, [fb_addr]
-    cmp rdi, 0xC0000000
+    mov eax, 0xC0000000
+    cmp rdi, rax
     jae .pf_ok
-    mov rdi, 0xFD000000
+    mov edi, 0xFD000000
 .pf_ok:
     mov rcx, 393216
     cld
     rep movsq
-    pop rcx; pop rdi; pop rsi
+    pop rcx
+    pop rdi
+    pop rsi
+    pop rax
     ret
 
+; r8d=x r9d=y r10d=w r11d=h r12d=color
 draw_rect_bb:
-    push rax; push rbx; push rcx; push rdx; push rdi; push rsi; push r13; push r14; push r15
+    push rax
+    push rdx
+    push rsi
+    push r13
+    push r14
+    push r15
     mov rsi, BACKBUFFER_ADDR
     xor r13, r13
 .bb_row:
-    cmp r13d, r11d; jge .bb_done
-    mov eax, r9d; add eax, r13d; imul eax, 4096
-    mov edx, r8d; shl edx, 2; add eax, edx
+    cmp r13d, r11d
+    jge .bb_done
+    mov eax, r9d
+    add eax, r13d
+    imul eax, 4096
+    mov edx, r8d
+    shl edx, 2
+    add eax, edx
     lea r15, [rsi + rax]
     xor r14, r14
 .bb_col:
-    cmp r14d, r10d; jge .bb_next
-    mov dword [r15 + r14*4], r12d
-    inc r14; jmp .bb_col
+    cmp r14d, r10d
+    jge .bb_next
+    mov [r15 + r14*4], r12d
+    inc r14
+    jmp .bb_col
 .bb_next:
-    inc r13; jmp .bb_row
+    inc r13
+    jmp .bb_row
 .bb_done:
-    pop r15; pop r14; pop r13; pop rsi; pop rdi; pop rdx; pop rcx; pop rbx; pop rax
+    pop r15
+    pop r14
+    pop r13
+    pop rsi
+    pop rdx
+    pop rax
     ret
 
+; 1px outline. Stack: [rsp]=h [rsp+8]=w [rsp+16]=y [rsp+24]=x
 draw_border_bb:
-    push r8; push r9; push r10; push r11
-    mov r11d, 1; call draw_rect_bb
-    pop r11; push r11
-    add r9d, r11d; dec r9d; mov r11d, 1; call draw_rect_bb
-    pop r11; pop r10; pop r9; pop r8
-    push r8; push r9; push r10; push r11
-    mov r10d, 1; call draw_rect_bb
-    pop r11; push r11
-    add r8d, r10d; dec r8d; mov r10d, 1; call draw_rect_bb
-    pop r11; pop r10; pop r9; pop r8
+    push r8
+    push r9
+    push r10
+    push r11
+    mov r11d, 1
+    call draw_rect_bb            ; Top
+    add r9d, [rsp]
+    dec r9d
+    call draw_rect_bb            ; Bottom
+    mov r9d, [rsp + 16]
+    mov r11d, [rsp]
+    mov r10d, 1
+    call draw_rect_bb            ; Left
+    add r8d, [rsp + 8]
+    dec r8d
+    call draw_rect_bb            ; Right
+    pop r11
+    pop r10
+    pop r9
+    pop r8
     ret
 
 draw_cursor_bb:
-    push rax; push rbx; push rcx; push rdx; push rsi; push r8; push r9
+    push rax
+    push rcx
+    push rdx
+    push rsi
+    push r8
+    push r9
     mov rsi, BACKBUFFER_ADDR
     xor rcx, rcx
 .d_row:
-    cmp rcx, 12; jge .d_done
-    mov eax, [mouse_y]; add eax, ecx; imul eax, 4096
-    mov edx, [mouse_x]; shl edx, 2; add eax, edx
+    cmp rcx, 12
+    jge .d_done
+    mov eax, [mouse_y]
+    add eax, ecx
+    imul eax, 4096
+    mov edx, [mouse_x]
+    shl edx, 2
+    add eax, edx
     lea r9, [rsi + rax]
     xor r8, r8
 .d_col:
-    cmp r8, 12; jge .d_next
-    cmp r8, rcx; jg .d_skip
-    cmp r8, 0; je .d_bdr
-    cmp r8, rcx; je .d_bdr
-    cmp rcx, 11; je .d_bdr
+    cmp r8, 12
+    jge .d_next
+    cmp r8, rcx
+    jg .d_skip
+    cmp r8, 0
+    je .d_bdr
+    cmp r8, rcx
+    je .d_bdr
+    cmp rcx, 11
+    je .d_bdr
     mov dword [r9 + r8*4], 0x00FFFFFF
     jmp .d_skip
 .d_bdr:
     mov dword [r9 + r8*4], 0x00000000
 .d_skip:
-    inc r8; jmp .d_col
+    inc r8
+    jmp .d_col
 .d_next:
-    inc rcx; jmp .d_row
+    inc rcx
+    jmp .d_row
 .d_done:
-    pop r9; pop r8; pop rsi; pop rdx; pop rcx; pop rbx; pop rax
+    pop r9
+    pop r8
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rax
     ret
 
+; rsi=icon r8d=x r9d=y r12d=color
 draw_icon16_bb:
-    push rax; push rbx; push rcx; push rdx; push rsi; push rdi; push r13; push r14; push r15
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rdi
+    push r13
+    push r14
+    push r15
     mov rdi, BACKBUFFER_ADDR
     xor rbx, rbx
 .ic_row:
-    cmp rbx, 16; jge .ic_done
+    cmp rbx, 16
+    jge .ic_done
     movzx r13d, word [rsi + rbx*2]
-    mov eax, r9d; add eax, ebx; imul eax, 4096
-    mov edx, r8d; shl edx, 2; add eax, edx
+    mov eax, r9d
+    add eax, ebx
+    imul eax, 4096
+    mov edx, r8d
+    shl edx, 2
+    add eax, edx
     lea r15, [rdi + rax]
     xor r14, r14
 .ic_col:
-    cmp r14, 16; jge .ic_next
-    mov ecx, r14d; mov eax, 0x8000; shr eax, cl
-    test r13d, eax; jz .ic_skip
+    cmp r14, 16
+    jge .ic_next
+    mov ecx, r14d
+    mov eax, 0x8000
+    shr eax, cl
+    test r13d, eax
+    jz .ic_skip
     mov [r15 + r14*4], r12d
 .ic_skip:
-    inc r14; jmp .ic_col
+    inc r14
+    jmp .ic_col
 .ic_next:
-    inc rbx; jmp .ic_row
+    inc rbx
+    jmp .ic_row
 .ic_done:
-    pop r15; pop r14; pop r13; pop rdi; pop rsi; pop rdx; pop rcx; pop rbx; pop rax
+    pop r15
+    pop r14
+    pop r13
+    pop rdi
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
     ret
 
+; rsi=string r8d=x r9d=y r12d=color. Preserves r8, consumes rsi.
 draw_string_bb:
-    push rax; push r8
+    push rax
+    push r8
 .ds_loop:
-    lodsb; test al, al; jz .ds_done
-    cmp al, 'a'; jl .ds_draw
-    cmp al, 'z'; jg .ds_draw
+    lodsb
+    test al, al
+    jz .ds_done
+    cmp al, 'a'
+    jb .ds_draw
+    cmp al, 'z'
+    ja .ds_draw
     sub al, 32
 .ds_draw:
     call draw_char_bb
     add r8d, 9
     jmp .ds_loop
 .ds_done:
-    pop r8; pop rax
+    pop r8
+    pop rax
     ret
 
 draw_char_bb:
-    push rax; push rbx; push rcx; push rdx; push rdi; push rsi; push r13; push r14; push r15
-    cmp al, 32; jl .dc_done
-    cmp al, 95; jg .dc_done
-    sub al, 32; movzx rdi, al; shl rdi, 3; add rdi, font8x8
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rdi
+    push rsi
+    push r13
+    push r14
+    push r15
+    cmp al, 32
+    jb .dc_done
+    cmp al, 95
+    ja .dc_done
+    sub al, 32
+    movzx rdi, al
+    shl rdi, 3
+    add rdi, font8x8
     mov rsi, BACKBUFFER_ADDR
     xor rbx, rbx
 .dc_row:
-    cmp rbx, 8; jge .dc_done
+    cmp rbx, 8
+    jge .dc_done
     movzx r13d, byte [rdi + rbx]
-    mov eax, r9d; add eax, ebx; imul eax, 4096
-    mov edx, r8d; shl edx, 2; add eax, edx
+    mov eax, r9d
+    add eax, ebx
+    imul eax, 4096
+    mov edx, r8d
+    shl edx, 2
+    add eax, edx
     lea r15, [rsi + rax]
     xor r14, r14
 .dc_col:
-    cmp r14, 8; jge .dc_next
-    mov ecx, r14d; mov eax, 0x80; shr eax, cl
-    test r13d, eax; jz .dc_skip
+    cmp r14, 8
+    jge .dc_next
+    mov ecx, r14d
+    mov eax, 0x80
+    shr eax, cl
+    test r13d, eax
+    jz .dc_skip
     mov [r15 + r14*4], r12d
 .dc_skip:
-    inc r14; jmp .dc_col
+    inc r14
+    jmp .dc_col
 .dc_next:
-    inc rbx; jmp .dc_row
+    inc rbx
+    jmp .dc_row
 .dc_done:
-    pop r15; pop r14; pop r13; pop rsi; pop rdi; pop rdx; pop rcx; pop rbx; pop rax
+    pop r15
+    pop r14
+    pop r13
+    pop rsi
+    pop rdi
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
     ret
 "#;
 
