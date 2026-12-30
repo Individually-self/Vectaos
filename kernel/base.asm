@@ -174,7 +174,7 @@ gdt64:
     dw $ - gdt64 - 1
     dq gdt64
 
-str_topbar:     db "VECTA OS v2.0  |  X86_64 DESKTOP", 0
+str_topbar:     db "VECTA OS v2.3  |  X86_64 DESKTOP", 0
 str_dock_1:     db "VEX", 0
 str_dock_2:     db "CALC", 0
 str_dock_3:     db "VAULT", 0
@@ -3958,6 +3958,7 @@ handle_click:
     mov rax, [ctx_table + rsi + 16]
     jmp [ctx_table + rsi + 8]
 .no_ctx:
+; @HOOK:GUI_CLICK
 
     ; ORBIT button: x 16..126, y 704..744
     cmp eax, 126
@@ -4032,7 +4033,7 @@ handle_click:
     jae .calc_gap
     shl eax, 2
     add eax, r8d
-    mov al, [calc_btn_chars + rax]
+    mov cl, [calc_btn_chars + rax]
     pop rbx
     pop rax
     mov al, cl
@@ -4713,6 +4714,7 @@ save_cursor_bg:
 
 render_desktop_bb:
     call render_wallpaper_bb
+; @HOOK:DESKTOP_BG
 
     ; Top Bar
     mov r8d, 16
@@ -4832,7 +4834,7 @@ render_desktop_bb:
     mov r12d, [theme_accent]
     call draw_rect_bb
 .no_mark:
-
+.rd_win_chk:
     cmp byte [win_open], 1
     jne .rd_menu
 
@@ -4857,6 +4859,7 @@ render_desktop_bb:
     mov r11d, 36
     mov r12d, [title_bg]
     call draw_rect_bb
+; @HOOK:WIN_CHROME
 
     ; Close (Red) + X
     mov r8d, [win_x]
@@ -6166,6 +6169,7 @@ render_desktop_bb:
 .rd_menu:
     cmp byte [menu_open], 1
     jne .rd_ctx
+; @HOOK:START_MENU
     mov r8d, 16
     mov r9d, 308
     mov r10d, 200
