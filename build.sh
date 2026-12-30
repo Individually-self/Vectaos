@@ -4,6 +4,12 @@ set -euo pipefail
 echo "=== [1/4] Compiling kernel.vecta with vectac ==="
 cargo run --quiet -- kernel.vecta kernel.asm
 
+echo "=== [1.5/4] Building 64-bit rust_kernel staticlib ==="
+if [ -f rust_kernel/Cargo.toml ]; then
+  rustup target add x86_64-unknown-none >/dev/null 2>&1 || true
+  cargo build --manifest-path rust_kernel/Cargo.toml --release --target x86_64-unknown-none
+fi
+
 echo "=== [2/4] Assembling kernel.asm -> kernel.o ==="
 nasm -f elf32 kernel.asm -o kernel.o
 
