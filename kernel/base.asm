@@ -4035,6 +4035,7 @@ handle_click:
     mov al, [calc_btn_chars + rax]
     pop rbx
     pop rax
+    mov al, cl
     jmp calc_process_key
 .calc_gap:
     pop rbx
