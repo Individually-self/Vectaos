@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "=== [1/4] Compiling kernel.vecta with vectac ==="
-cargo run --quiet -- kernel.vecta kernel.asm
+echo "=== [1/4] Compiling os.vecta with vectac ==="
+cargo run --quiet -- os.vecta kernel.asm
 
-echo "=== [1.5/4] Building 64-bit rust_kernel staticlib ==="
+echo "=== [1.5/4] Building 64-bit rust_kernel staticlib (optional) ==="
 if [ -f rust_kernel/Cargo.toml ]; then
   rustup target add x86_64-unknown-none >/dev/null 2>&1 || true
   cargo build --manifest-path rust_kernel/Cargo.toml --release --target x86_64-unknown-none
 fi
 
 echo "=== [2/4] Assembling kernel.asm -> kernel.o ==="
-nasm -f elf32 kernel.asm -o kernel.o
+nasm -f elf32 kernel.asm -o kernel.o || {
+  echo "--- kernel.asm context around error ---"
+  nl -ba kernel.asm | sed -n '10245,10280p' || true
+  exit 1
+}
 
 echo "=== [3/4] Linking kernel.o -> kernel.bin ==="
 ld -m elf_i386 -T linker.ld -o kernel.bin kernel.o
