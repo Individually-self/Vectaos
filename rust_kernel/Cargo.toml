@@ -1,0 +1,8 @@
+[package]
+name = "vecta_rust_kernel"
+version = "2.5.0"
+edition = "2021"
+
+[lib]
+crate-type = ["staticlib"]
+```
