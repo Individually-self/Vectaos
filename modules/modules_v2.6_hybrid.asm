@@ -160,6 +160,11 @@ vecta_hybrid26_init:
 
 vecta_hybrid26_step:
     push rax
+    push rbx
+    push rcx
+    push rdx
+    push rsi
+    push rdi
     inc dword [v26_hybrid_ticks]
     mov eax, [v26_hybrid_ticks]
     and eax, 1
@@ -170,5 +175,10 @@ vecta_hybrid26_step:
     call play_tone
     mov rax, toast_h26
     call show_toast
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rbx
     pop rax
     ret
