@@ -63,8 +63,8 @@ jobs:
           grep -q "BOOT OK" serial.log
 
       - name: Upload bootable ISO artifact
+        if: always()          # sirf ye line nayi hai
         uses: actions/upload-artifact@v4
         with:
           name: vecta_os-iso
           path: vecta_os.iso
-          retention-days: 30
