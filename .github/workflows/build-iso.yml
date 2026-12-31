@@ -40,7 +40,7 @@ jobs:
           cp grub.cfg iso/boot/grub/
           grub-mkrescue -o vecta_os.iso iso
 
-     - name: Boot smoke test
+      - name: Boot smoke test
         run: |
           timeout 30 qemu-system-x86_64 -cdrom vecta_os.iso -display none -serial file:serial.log -no-reboot || true
           ls -lh vecta_os.iso serial.log || true
