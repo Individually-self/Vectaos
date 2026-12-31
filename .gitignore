@@ -1,1 +1,7 @@
-
+serial.log
+kernel.asm
+kernel.o
+kernel.bin
+vecta_os.iso
+iso/
+target/
