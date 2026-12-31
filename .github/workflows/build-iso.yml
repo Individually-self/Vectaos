@@ -40,12 +40,15 @@ jobs:
           cp kernel.bin iso/boot/
           cp grub.cfg iso/boot/grub/
           grub-mkrescue -o vecta_os.iso iso
-- name: Inspect kernel ELF & ISO
+
+      - name: Inspect kernel ELF & ISO
         run: |
           ls -la iso/boot/ kernel.bin vecta_os.iso
           readelf -h -l kernel.bin
-          objdump -d -M intel --start-address=$(readelf -h kernel.bin | awk '/Entry point address:/{print $4}') --stop-address=$(($(readelf -h kernel.bin | awk '/Entry point address:/{print $4}') + 64)) kernel.bin || true
-      
+          ENTRY=$(readelf -h kernel.bin | awk '/Entry point address:/{print $4}')
+          END=$(printf "0x%x" $((ENTRY + 64)))
+          objdump -d -M intel --start-address="$ENTRY" --stop-address="$END" kernel.bin || true
+
       - name: Boot smoke test
         run: |
           timeout 30 qemu-system-x86_64 -boot d -cdrom vecta_os.iso -m 1024M -vga std -display none -serial file:serial.log -d guest_errors,cpu_reset -D qemu_error.log -no-reboot -no-shutdown || true
