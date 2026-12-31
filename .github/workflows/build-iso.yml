@@ -45,6 +45,8 @@ jobs:
         run: |
           timeout 30 qemu-system-x86_64 -boot d -cdrom vecta_os.iso -m 1024M -vga std -display none -serial file:serial.log -d guest_errors,cpu_reset -D qemu_error.log -no-reboot -no-shutdown || true
           ls -lh vecta_os.iso serial.log qemu_error.log || true
+          echo "--- GRUB CFG ---"
+          cat iso/boot/grub/grub.cfg || true
           echo "--- SERIAL HEX ---"
           od -tx1 -tc serial.log | head -n 40 || true
           echo "--- QEMU ERROR ---"
