@@ -35,6 +35,7 @@ jobs:
           cargo run -- os.vecta kernel.asm
           nasm -f elf64 kernel.asm -o kernel.o
           ld -n -T linker.ld -o kernel.bin kernel.o
+          grub-file --is-x86-multiboot kernel.bin
           mkdir -p iso/boot/grub
           cp kernel.bin iso/boot/
           cp grub.cfg iso/boot/grub/
