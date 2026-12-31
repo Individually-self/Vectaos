@@ -62,8 +62,17 @@ jobs:
           echo "--- END ---"
           grep -q "BOOT OK" serial.log
 
+      - name: Debug crash
+        if: always()
+        run: |
+          timeout 20 qemu-system-x86_64 -cdrom vecta_os.iso -m 1024M -vga std -display none -d int,cpu_reset -D int.log -no-reboot || true
+          echo "--- FIRST EXCEPTIONS ---"
+          grep -A22 "check_exception" int.log | head -n 90 || true
+          echo "--- SYMBOLS ---"
+          nm -n kernel.bin
+
       - name: Upload bootable ISO artifact
-        if: always()          # sirf ye line nayi hai
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: vecta_os-iso
