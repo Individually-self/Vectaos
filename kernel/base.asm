@@ -776,6 +776,11 @@ start:
     cli
     mov esp, stack_top
 
+    ; Early CI probe: proves GRUB handed control to 32-bit start
+    mov dx, 0x3F8
+    mov al, 'S'
+    out dx, al
+
     ; Save Multiboot mem_upper (KB above 1 MB) if flags bit 0 is set
     mov dword [mem_upper_kb], 0
     test dword [ebx], 1
