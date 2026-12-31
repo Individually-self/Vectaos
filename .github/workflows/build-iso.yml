@@ -43,10 +43,12 @@ jobs:
 
       - name: Boot smoke test
         run: |
-          timeout 30 qemu-system-x86_64 -boot d -cdrom vecta_os.iso -m 1024M -vga std -display none -serial file:serial.log -no-reboot || true
-          ls -lh vecta_os.iso serial.log || true
-          echo "--- SERIAL LOG ---"
-          cat serial.log || true
+          timeout 30 qemu-system-x86_64 -boot d -cdrom vecta_os.iso -m 1024M -vga std -display none -serial file:serial.log -d guest_errors,cpu_reset -D qemu_error.log -no-reboot || true
+          ls -lh vecta_os.iso serial.log qemu_error.log || true
+          echo "--- SERIAL HEX ---"
+          od -tx1 -tc serial.log || true
+          echo "--- QEMU ERROR (last 40 lines) ---"
+          tail -n 40 qemu_error.log || true
           echo "--- END ---"
           grep -q "BOOT OK" serial.log
 
