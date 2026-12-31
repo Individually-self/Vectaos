@@ -772,6 +772,8 @@ scancode_shift_table:
 
 section .text
 global start
+global _start
+_start:
 start:
     cli
     mov esp, stack_top
