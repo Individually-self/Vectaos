@@ -46,3 +46,20 @@ jobs:
           name: vecta_os-iso
           path: vecta_os.iso
           retention-days: 30
+- name: Verify rust_kernel standalone build
+        run: |
+          rustup target add x86_64-unknown-none || true
+          cargo build --manifest-path rust_kernel/Cargo.toml --release --target x86_64-unknown-none
+
+      - name: QEMU COM1 boot smoke test
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86
+          timeout 10s qemu-system-x86_64 \
+            -cdrom vecta_os.iso \
+            -m 256M \
+            -serial file:serial.log \
+            -display none \
+            -no-reboot || true
+          cat serial.log || true
+          grep -q "VECTA: BOOT OK" serial.log
+          
